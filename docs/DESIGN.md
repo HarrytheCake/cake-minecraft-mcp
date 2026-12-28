@@ -146,13 +146,13 @@ Every tool except `mc_start` takes an optional `game` id. It can be left out whi
 
 | Tool | Input | Result |
 |---|---|---|
-| `mc_start` | profile name, optional world, optional extra JVM arguments the profile allows | Game id, ready state, Minecraft version, loader, loaded mods, support level |
+| `mc_start` | profile name, `open_world` for a copy of the profile's template world, optional extra JVM arguments the profile allows | Game id, ready state, Minecraft version, loader, loaded mods, support level |
 | `mc_stop` | – | Whether the game closed cleanly or had to be ended |
 | `mc_status` | – (without `game`: a list of all games) | `not_running`, `starting`, `title`, `menu`, `loading_world`, `in_world`, `not_responding` or `crashed`; current screen; support level; tools that don't work here |
 | `mc_command` | command, ticks to wait (default 10) | Chat lines seen in that time |
 | `mc_screen` | – | Screen class and title; each widget's id, type, text, position and state; container slots |
-| `mc_open_screen` | a key mapping name, or a screen class | The screen that opened |
-| `mc_click` | widget id, slot, or x/y in GUI coordinates; button; Shift/Ctrl | Screen before and after |
+| `mc_open_screen` | a key mapping name, or a screen class, or `close` | The screen before and after |
+| `mc_click` | widget or slot id, a widget's text, or x/y in GUI coordinates; button; Shift/Ctrl | Screen before and after |
 | `mc_screenshot` | optional maximum size | The image, and the path of the full-size PNG |
 | `mc_read_chat` | position to read from | New chat lines and the next position |
 | `mc_wait_log` | text or regular expression, time limit, position to read from | The matching line, or a clear timeout |
@@ -252,8 +252,8 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 ## Safety
 
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
-- **Singleplayer only (proposal).** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses.
-- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops.
+- **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, so an agent could click its way onto a server; from then on it can only look at the status and stop the game.
+- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands and clicks aren't limited to the copy: they work in any singleplayer world that is open.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 
@@ -312,7 +312,7 @@ Each step ends with something that can be checked.
 
 1. **Prove the agent at both ends and in the middle:** Forge 1.12.2, Fabric 1.20.4 and Fabric 26.4.1. On each: it loads through the init script, answers `mc_status`, delivers one click and takes one screenshot. Then two of them at the same time. **Stop here and decide again** if a version fails.
 2. **Start and stop** reliably, including a crash, a freeze and a killed server.
-3. **All ten tools on Fabric 1.20.4.**
+3. **All ten tools on Fabric 1.20.4.** Done: [step 3](results/step-3.md).
 4. **Compare with today's method.** Do three real Cake checks both ways and record the time and number of game starts. **(proposal)** Continue only if the bridge needs fewer starts and finds the same problems.
 5. **Names check, then the other four first versions.**
 6. **Skill in skills-minecraft.** Setup, when to use it, version check, and what to do without it. Change the MCP line in `SCOPE.md`: the skill goes in Lite, the code stays here.
