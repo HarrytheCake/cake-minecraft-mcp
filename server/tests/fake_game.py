@@ -95,6 +95,12 @@ class Handler(BaseHTTPRequestHandler):
                 print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
             if mode == 'partly':
                 reply['result']['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
+            if mode in ('unknown', 'unknown_then_title') and (mode == 'unknown' or age < 1.5):
+                reply['result'] |= {'state': 'unknown', 'screen': None, 'singleplayer': None}
+            if mode == 'singleplayer_unknown':
+                reply['result']['singleplayer'] = None
+            if mode == 'no_stop':
+                reply['result']['not_available'] = [{'operation': 'stop', 'why': 'client.stop is missing.'}]
             if mode == 'hung' and age > 2:
                 reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
         elif op == 'click':
@@ -113,11 +119,14 @@ class Handler(BaseHTTPRequestHandler):
             reply['result'] = picture(int(shown), 200 if shown else 100, 5 if mode == 'wrong_size' else 4)
         elif op == 'stop' and mode == 'hung':
             reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
+        elif op == 'stop' and mode in ('no_stop', 'no_stop_unannounced'):
+            (folder / 'asked_to_stop').touch()
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_ON_THIS_VERSION', 'message': 'client.stop is missing.'}}
         elif op == 'stop' and mode not in ('frozen', 'world_stuck'):
             (folder / 'asked_to_stop').touch()
             if mode == 'crash_on_stop':
                 crash()
-            threading.Timer(2 if mode == 'world' else 0.1, done.set).start()
+            threading.Timer(2 if mode in ('world', 'singleplayer_unknown') else 0.1, done.set).start()
         elif op in ('crash', 'crash_silently', 'close'):  # in the middle of a call
             if op != 'close':
                 crash(op == 'crash')

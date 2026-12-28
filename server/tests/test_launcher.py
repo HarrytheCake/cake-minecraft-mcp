@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -252,10 +253,12 @@ def test_a_frozen_main_thread(setup):
     assert free(setup.root)
 
 
-def test_a_world_gets_time_to_be_saved(setup):
-    launcher, profile = setup('world')  # needs 2 s, more than the 1 s of the other tests
+@pytest.mark.parametrize('mode, state', [('world', 'in_world'), ('singleplayer_unknown', 'title')])
+def test_a_world_gets_time_to_be_saved(setup, mode, state):
+    """Also if the agent can't tell whether a world is open."""
+    launcher, profile = setup(mode)  # needs 2 s, more than the 1 s of the other tests
     game = launcher.start(profile)
-    assert game.status()['state'] == 'in_world'
+    assert game.status()['state'] == state
     assert game.stop() is True and game.exit_code == 0
 
 
@@ -266,6 +269,33 @@ def test_the_time_for_a_world_has_an_end(setup):
     begin = time.monotonic()
     assert game.stop() is False
     assert 2 <= time.monotonic() - begin < 7
+
+
+def test_an_unknown_state_is_not_ready(setup):
+    launcher, profile = setup('unknown')
+    error = code(lambda: launcher.start(replace(profile, start_timeout_s=3)))
+    assert error.code == 'START_TIMEOUT' and "can't tell" in str(error)
+    assert free(setup.root)
+
+
+def test_an_unknown_state_may_become_known(setup):
+    launcher, profile = setup('unknown_then_title')
+    game = launcher.start(profile)
+    assert game.status()['state'] == 'title' and game.stop() is True
+
+
+@pytest.mark.parametrize('mode', ['no_stop', 'no_stop_unannounced'])
+def test_a_version_that_cannot_be_asked_to_close(setup, mode):
+    launcher, profile = setup(mode)
+    launcher._stop_limit_s = launcher._save_limit_s = 30
+    game = launcher.start(profile)
+    begin = time.monotonic()
+    assert game.stop() is False
+    assert time.monotonic() - begin < 10  # waiting wouldn't help
+    assert game.cannot_stop == 'client.stop is missing.'
+    assert (game.folder / 'asked_to_stop').exists() == (mode == 'no_stop_unannounced')
+    assert process_started_ms(game.pid) is None and free(setup.root)
+    assert game.status() == {'state': 'not_running'}
 
 
 def test_the_usual_time_limits(tmp_path):

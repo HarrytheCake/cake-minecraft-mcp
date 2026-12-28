@@ -19,6 +19,7 @@ DYING_S = 5  # a game whose web server is gone ends within this time, or it hang
 REPORT_LINES = 15
 LOG_LINES = 15
 LONGEST_LINE = 300
+UNKNOWN_STATE = "The game runs, but the bridge can't tell its state: this version has no name for something it needs."
 
 
 class GameHandle:
@@ -45,7 +46,9 @@ class GameHandle:
         self._lock = lock
         self._stop_limit_s = stop_limit_s
         self._save_limit_s = save_limit_s
-        self._world_open = False
+        self.cannot_stop: str | None = None  # why this version has no way to close the game normally
+        self._state = ''  # the last one the agent told
+        self._world_open = False  # or nobody knows
         self._forced = False
         self._end: dict = {'state': 'not_running'}
         self._stopping = threading.Lock()
@@ -72,6 +75,10 @@ class GameHandle:
         return self._end['state'] == 'crashed'
 
     @property
+    def state_unknown(self) -> bool:
+        return self._state == 'unknown'
+
+    @property
     def identity(self) -> list[int]:
         return [self.pid, self._started_ms]
 
@@ -95,18 +102,27 @@ class GameHandle:
         if self.phase == 'starting':
             return {'state': 'starting'}
         try:
-            status = self.call('status')
+            return self.ask_status()
         except BridgeError as e:
             if self.phase == 'ended':
                 return dict(self._end)
             if e.code == 'GAME_NOT_RESPONDING':
                 return {'state': 'not_responding'}
             raise
-        self._world_open = status.get('state') == 'in_world'
+
+    def ask_status(self, limit_s: float = 30) -> dict:
+        status = self._ask('status', {}, limit_s)
+        self._state = status.get('state')
+        self._world_open = self._state in ('in_world', 'unknown') or status.get('singleplayer') is not False
+        for missing in status.get('not_available', []):
+            if missing['operation'] == 'stop':
+                self.cannot_stop = missing['why']
         return status
 
     def progress(self) -> str:
         """For whoever waits for the start."""
+        if self.state_unknown:
+            return UNKNOWN_STATE
         if self.pid:
             return 'The game is loading.'
         lines = self._last_log_lines(1)
@@ -126,7 +142,7 @@ class GameHandle:
             return not self._forced
 
     def _ask_to_stop(self) -> bool:
-        """Asks until the game has heard it, then waits. True once it has closed."""
+        """Asks until the game has heard it, then waits. True once it has closed, False if it has to be ended."""
         begin, asked = time.monotonic(), False
         while True:
             limit_s = max(self._save_limit_s, self._stop_limit_s) if self._world_open else self._stop_limit_s
@@ -136,10 +152,15 @@ class GameHandle:
             if asked:
                 return self._wait_for_exit(left_s)
             try:
-                self._world_open = self._ask('status', {}, left_s).get('state') == 'in_world'
+                self.ask_status(left_s)
+                if self.cannot_stop:
+                    return False
                 self._ask('stop', {}, left_s)
                 asked = True
-            except BridgeError:  # busy, frozen or just gone
+            except BridgeError as e:  # busy, frozen or just gone
+                if e.code == 'NOT_ON_THIS_VERSION':
+                    self.cannot_stop = e.message
+                    return False
                 if self._wait_for_exit(min(0.5, left_s)):
                     return True
 

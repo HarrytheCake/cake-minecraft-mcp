@@ -308,6 +308,31 @@ def test_new_errors_come_along_once(setup):
     setup.run(work)
 
 
+def test_a_version_that_cannot_be_asked_to_close(setup):
+    setup.profile('fake', 'no_stop')
+
+    async def work(client):
+        assert (await ok(client, 'mc_start', profile='fake'))['support'] == 'not_available'
+        stopped = await ok(client, 'mc_stop')
+        assert stopped['result'] == 'had_to_be_ended' and 'client.stop is missing.' in stopped['why']
+    setup.run(work)
+
+
+def test_an_unknown_state_is_shown_while_waiting(setup):
+    setup.profile('fake', 'unknown')
+
+    async def work(client):
+        async def told():
+            games = (await ok(client, 'mc_status'))['games']
+            return games and "can't tell" in games[0]['progress']
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(lambda: error(client, 'mc_start', profile='fake'))
+            await until(told)
+            assert (await ok(client, 'mc_stop'))['result'] == 'start_cancelled'
+    setup.run(work)
+
+
 def test_the_author_closes_the_game(setup):
     setup.profile('fake', 'closed_by_hand')
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .client import BridgeError
 from .files import remove, write_whole
-from .game import GameHandle, crash_error
+from .game import UNKNOWN_STATE, GameHandle, crash_error
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
@@ -267,12 +267,13 @@ class Launcher:
             elif game.pid and self._shows_a_screen(game):
                 return
             game.cancel.wait(0.25)
-        raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
+        why = f' {UNKNOWN_STATE}' if game.state_unknown else ''
+        raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.{why}')
 
     @staticmethod
     def _shows_a_screen(game: GameHandle) -> bool:
         try:
-            return game.call('status')['state'] in READY
+            return game.ask_status()['state'] in READY
         except BridgeError as e:
             if e.code not in ('GAME_NOT_RESPONDING', 'NOT_RUNNING', 'GAME_CRASHED'):  # busy, or ended just now
                 raise
