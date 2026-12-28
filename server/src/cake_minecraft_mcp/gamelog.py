@@ -1,5 +1,6 @@
 """Finds what the game logged as an error."""
 import re
+import threading
 from pathlib import Path
 
 # "[12:00:00] [main/ERROR] ..." in every version; what stands before the thread's name differs
@@ -14,8 +15,13 @@ class NewErrors:
     def __init__(self, log: Path):
         self._log = log
         self._position = 0
+        self._reading = threading.Lock()  # several tools may ask at once
 
     def next(self) -> dict | None:
+        with self._reading:
+            return self._next()
+
+    def _next(self) -> dict | None:
         try:
             with self._log.open('rb') as f:
                 f.seek(self._position)

@@ -232,6 +232,9 @@ class World:
                 self.log.chat(f'line {n}')
         elif name == 'later':  # later <seconds> <text>
             threading.Timer(float(rest.split()[0]), self.log.chat, [rest.split(' ', 1)[1]]).start()
+        elif name == 'error_later':
+            line = '[13:28:07] [Render thread/ERROR] (mymod) no renderer'
+            threading.Timer(float(rest), lambda: print(line, flush=True)).start()
         elif name == 'log':
             self.log.line(rest)
             print(rest, flush=True)
@@ -240,7 +243,7 @@ class World:
         elif name == 'pause':
             self.stands_at, self.screen = self.tick, 'PauseScreen'
         elif name == 'leave':
-            self.opened, self.screen = None, 'TitleScreen'
+            self.opened, self.screen, self.quick_play = None, 'TitleScreen', None
         elif name == 'join':
             self.multiplayer = True
         elif name == 'freeze':  # for some seconds
