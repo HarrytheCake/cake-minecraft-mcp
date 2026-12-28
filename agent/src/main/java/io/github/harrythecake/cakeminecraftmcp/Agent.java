@@ -5,7 +5,9 @@ import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer;
 import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import io.github.harrythecake.cakeminecraftmcp.core.Session;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
+import io.github.harrythecake.cakeminecraftmcp.game.GameOperations;
 import io.github.harrythecake.cakeminecraftmcp.game.Names;
+import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import io.github.harrythecake.cakeminecraftmcp.game.Screenshots;
 import io.github.harrythecake.cakeminecraftmcp.input.ClickOperations;
 import io.github.harrythecake.cakeminecraftmcp.input.Clicker;
@@ -115,13 +117,15 @@ public final class Agent {
 			return Collections.emptyMap();
 		});
 		Clicker clicker = Clicker.of(hooks);
-		new ClickOperations(game, clicker).addTo(operations);
+		Screens screens = new Screens(game);
+		new GameOperations(game, screens).addTo(operations);
+		new ClickOperations(game, clicker, screens).addTo(operations);
 		// the game's folder is its working directory in every dev run
 		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), gameId);
 		game.needs("screenshot", screenshots::check);
 		operations.put("screenshot", args -> {
 			game.require("screenshot");
-			return screenshots.take();
+			return screenshots.take(args);
 		});
 		return operations;
 	}

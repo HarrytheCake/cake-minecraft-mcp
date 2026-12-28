@@ -7,6 +7,10 @@ import java.nio.IntBuffer;
 
 /** Clicks in the game's own window through its input library, without touching the real mouse. Main thread only. */
 public abstract class Clicker {
+	/** GLFW's own modifier bits. */
+	public static final int SHIFT = 1;
+	public static final int CTRL = 2;
+
 	/**
 	 * The library the game has loaded: one that is merely in the class path says nothing. A mod can load a second one, for
 	 * example SDL for controllers, so GLFW counts first if the game gave it its callbacks. Then the newest.
@@ -45,6 +49,16 @@ public abstract class Clicker {
 			}
 
 			@Override
+			public void click(double x, double y, int button, int modifiers) {
+				now().click(x, y, button, modifiers);
+			}
+
+			@Override
+			public void release() {
+				now().release();
+			}
+
+			@Override
 			public boolean pending() {
 				return now().pending();
 			}
@@ -61,6 +75,15 @@ public abstract class Clicker {
 
 	/** Presses and releases a button: 0 left, 1 right, 2 middle. The position counts from the top left. */
 	public abstract void click(double x, double y, int button);
+
+	/** The same with modifier keys held down until {@link #release}: {@link #SHIFT} and {@link #CTRL} added up. */
+	public void click(double x, double y, int button, int modifiers) {
+		if (modifiers != 0) throw new BridgeError(Names.MISSING, "Clicks with Shift or Ctrl work only from Minecraft 1.13 to 26.2.");
+		click(x, y, button);
+	}
+
+	/** Lets go of the modifier keys. Main thread, once the game has read the click. */
+	public void release() {}
 
 	/** True while the game hasn't read the last click yet. */
 	public boolean pending() {

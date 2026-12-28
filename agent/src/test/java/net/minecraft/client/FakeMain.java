@@ -6,7 +6,7 @@ public class FakeMain {
 		Class.forName("net.minecraft.client.Minecraft", false, FakeMain.class.getClassLoader());
 		Thread.sleep(1000);
 		Minecraft game = new Minecraft();
-		game.screen = new Minecraft.TitleScreen();
+		game.setScreen(new Minecraft.TitleScreen());
 		System.out.println("init by " + Minecraft.INIT_THREAD);
 		org.lwjgl.sdl.SDLMouse.SDL_SetWindowRelativeMouseMode(90, true);
 		System.out.println("properties " + System.getProperties().values().stream().allMatch(v -> v instanceof String));

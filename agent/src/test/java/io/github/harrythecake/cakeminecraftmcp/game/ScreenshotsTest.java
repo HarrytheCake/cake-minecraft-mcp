@@ -1,16 +1,21 @@
 package io.github.harrythecake.cakeminecraftmcp.game;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Map;
+import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.PictureWriter;
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,10 +54,49 @@ class ScreenshotsTest {
 	}
 
 	void check(String version, String set, String call) {
-		Map<String, Object> result = screenshots(version, set, 5_000).take();
+		Map<String, Object> result = screenshots(version, set, 5_000).take(Collections.emptyMap());
 		File file = run.resolve("screenshots").resolve("bridge-g-1-1.png").toFile();
 		assertEquals("{path=" + file.getAbsolutePath() + ", width=40, height=30}", result.toString());
 		assertEquals("[" + call + " main]", PictureWriter.CALLS.toString());
+	}
+
+	Map<String, Object> take(Object maxSize) {
+		return screenshots("1.20.4", "mojang", 5_000).take(Collections.singletonMap("max_size", maxSize));
+	}
+
+	@Test
+	void aBigPictureGetsASmallerCopy() throws Exception {
+		Map<String, Object> result = take(16.0);
+		assertEquals("40 30", result.get("width") + " " + result.get("height")); // of the full one
+		File small = new File(result.get("small").toString());
+		assertEquals("bridge-g-1-1-small.png", small.getName());
+		assertEquals(new File(result.get("path").toString()).getParentFile(), small.getParentFile());
+		BufferedImage picture = ImageIO.read(small);
+		assertEquals("16x12", picture.getWidth() + "x" + picture.getHeight());
+		assertEquals(0xFF000000, picture.getRGB(0, 0));
+		assertEquals(0xFF000000, picture.getRGB(7, 11));
+		assertEquals(0xFFFFFFFF, picture.getRGB(8, 0));
+
+		BufferedImage odd = ImageIO.read(new File(take(3.0).get("small").toString()));
+		assertEquals("3x2", odd.getWidth() + "x" + odd.getHeight());
+		assertEquals(0xFF808080, odd.getRGB(1, 1)); // half black, half white
+		assertEquals(0xFF000000, odd.getRGB(0, 0));
+		BufferedImage tiny = ImageIO.read(new File(take(1.0).get("small").toString()));
+		assertEquals("1x1", tiny.getWidth() + "x" + tiny.getHeight());
+	}
+
+	@Test
+	void aSmallPictureGetsNoCopy() {
+		assertFalse(take(40.0).containsKey("small"));
+		assertFalse(take(null).containsKey("small"));
+		for (Object wrong : new Object[] {0.0, -5.0, "a"}) assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> take(wrong)).code());
+	}
+
+	@Test
+	void noPictureOnAServer() {
+		client.level = new ClientLevel();
+		assertEquals("MULTIPLAYER_REFUSED", assertThrows(BridgeError.class, () -> take(null)).code());
+		assertTrue(PictureWriter.CALLS.isEmpty());
 	}
 
 	@Test
@@ -82,8 +126,8 @@ class ScreenshotsTest {
 		Files.createDirectories(old.getParent());
 		Files.write(old, new byte[] {1});
 		Screenshots screenshots = screenshots("1.20.4", "mojang", 5_000);
-		assertTrue(screenshots.take().get("path").toString().endsWith("bridge-g-1-2.png"));
-		assertTrue(screenshots.take().get("path").toString().endsWith("bridge-g-1-3.png"));
+		assertTrue(screenshots.take(Collections.emptyMap()).get("path").toString().endsWith("bridge-g-1-2.png"));
+		assertTrue(screenshots.take(Collections.emptyMap()).get("path").toString().endsWith("bridge-g-1-3.png"));
 		assertEquals(1, Files.size(old));
 	}
 
@@ -91,7 +135,7 @@ class ScreenshotsTest {
 	void aPictureThatNeverAppearsIsAnError() {
 		PictureWriter.delayMs = -1;
 		Screenshots screenshots = screenshots("1.20.4", "mojang", 200);
-		assertEquals("SCREENSHOT_FAILED", assertThrows(BridgeError.class, screenshots::take).code());
+		assertEquals("SCREENSHOT_FAILED", assertThrows(BridgeError.class, () -> screenshots.take(Collections.emptyMap())).code());
 	}
 
 	@Test
@@ -105,7 +149,7 @@ class ScreenshotsTest {
 			Game game = new Game(NamesTest.changed(change[0], change[1]), client);
 			Screenshots screenshots = new Screenshots(game, () -> size, run.toFile(), "g-1", 200);
 			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, screenshots::check, change[0] + " " + change[1]).code());
-			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, screenshots::take, change[0] + " " + change[1]).code());
+			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> screenshots.take(Collections.emptyMap()), change[0] + " " + change[1]).code());
 		}
 		assertTrue(PictureWriter.CALLS.isEmpty());
 	}
@@ -114,7 +158,7 @@ class ScreenshotsTest {
 	void aMinimisedWindowIsAnError() {
 		size = new int[] {0, 0};
 		Screenshots screenshots = screenshots("1.20.4", "mojang", 200);
-		BridgeError e = assertThrows(BridgeError.class, screenshots::take);
+		BridgeError e = assertThrows(BridgeError.class, () -> screenshots.take(Collections.emptyMap()));
 		assertEquals("SCREENSHOT_FAILED", e.code());
 		assertTrue(e.getMessage().contains("window is minimised"), e.getMessage());
 		assertTrue(PictureWriter.CALLS.isEmpty());
