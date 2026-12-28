@@ -1,178 +1,153 @@
-"""Starts a project's own run task with the bridge agent added, and stops the game safely."""
+"""Starts a project's own run task with the bridge agent added."""
 import hashlib
 import json
 import os
 import subprocess
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-from . import client
 from .client import BridgeError
+from .files import remove, write_whole
+from .game import GameHandle, crash_error
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
 from .slots import Slots
-from .system import (command_line, end_own_console, end_process, free_memory, is_same_process, process_started_ms,
-                     start_in_own_console)
+from .system import command_line, end_process, free_memory, is_same_process, process_started_ms, start_in_own_console
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
 MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
-
-
-class GameHandle:
-    def __init__(self, game_id: str, folder: Path, token: str, run_dir: Path, build: subprocess.Popen, log,
-                 slots: Slots, lock: Path, stop_limit_s: float):
-        self.game_id = game_id
-        self.folder = folder
-        self.log_path = run_dir / 'logs' / 'latest.log'
-        self.pid = 0
-        self._call = lambda port, operation, args: client.call(port, token, operation, args)  # keeps the token out of vars()
-        self._port = 0
-        self._started_ms = 0
-        self._build = build
-        self._log = log
-        self._slots = slots
-        self._lock = lock
-        self._stop_limit_s = stop_limit_s
-        self._closed = False
-
-    @property
-    def exit_code(self) -> int | None:
-        """Of the Gradle run: 0 only if the game ended without an error. None while it runs."""
-        return self._build.returncode
-
-    def __repr__(self) -> str:
-        return f'<GameHandle {self.game_id} pid {self.pid}>'
-
-    def _attach(self, game: dict) -> None:
-        if not is_same_process(game['pid'], game['started_ms']):
-            raise BridgeError('NOT_OUR_GAME', f'Process {game["pid"]} is not the game that answered.')
-        self.pid, self._port, self._started_ms = game['pid'], game.get('port', 0), game['started_ms']
-
-    def _running(self) -> bool:
-        return is_same_process(self.pid, self._started_ms)
-
-    def call(self, operation: str, **args) -> dict:
-        if not self._running():
-            self._finish()
-            raise BridgeError('NOT_RUNNING', f'{self.game_id} is no longer running.')
-        return self._call(self._port, operation, args)
-
-    def status(self) -> dict:
-        try:
-            return self.call('status')
-        except BridgeError as e:
-            if not self._running():
-                self._finish()
-                return {'state': 'not_running'}
-            if e.code == 'GAME_NOT_RESPONDING':
-                return {'state': 'not_responding'}
-            raise
-
-    def stop(self) -> bool:
-        """Returns True if the game closed by itself, False if it had to be ended."""
-        if self._closed or not self._running():
-            self._finish()
-            return True
-        try:
-            self.call('stop')
-        except BridgeError:
-            pass  # a frozen game can't answer; the time limit below decides
-        by_itself = self._wait_for_exit(self._stop_limit_s)
-        if not by_itself and not end_process(self.pid, self._started_ms) and self._running():
-            raise BridgeError('STOP_FAILED', f'{self.game_id} (process {self.pid}) could not be ended.')
-        self._finish()
-        return by_itself
-
-    def _wait_for_exit(self, limit_s: float) -> bool:
-        end = time.monotonic() + limit_s
-        while self._running():
-            if time.monotonic() > end:
-                return False
-            time.sleep(0.1)
-        return True
-
-    def _finish(self) -> None:
-        """After the game is gone: let Gradle end, then free everything."""
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            try:
-                self._build.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                end_own_console(self._build, 10)
-        finally:  # also after Ctrl+C
-            self._release()
-
-    def _release(self) -> None:
-        self._closed = True
-        try:
-            self._log.close()
-        finally:
-            try:
-                self._slots.release()
-            finally:
-                self._lock.unlink(missing_ok=True)
+LOADING_GB = 3  # what a game that is still loading will take soon
+CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
 
 
 class Launcher:
-    def __init__(self, agent_jar: Path, home: Path, slot_bases: tuple[Path, Path] | None = None, stop_limit_s: float = 20):
+    """Its methods may be called from several threads."""
+
+    def __init__(self, agent_jar: Path, home: Path, slot_bases: tuple[Path, Path] | None = None, stop_limit_s: float = 20,
+                 save_limit_s: float = 60):
         self.agent_jar = Path(agent_jar).resolve()
         self.home = Path(home)
         self.games: list[GameHandle] = []
         self._slot_bases = slot_bases
         self._stop_limit_s = stop_limit_s
+        self._save_limit_s = save_limit_s  # while a world is open
+        self._preparing = threading.Lock()  # one start at a time looks at locks, memory and slots
+        self._loading = 0
+        self._foreign: list[tuple[GameHandle, list]] = []
 
-    def start(self, profile: Profile) -> GameHandle:
-        """Starts the game and returns once it shows a screen."""
+    def start(self, profile: Profile, cancel: threading.Event | None = None,
+              created: Callable[[GameHandle], None] = lambda game: None) -> GameHandle:
+        """Starts the game and returns once it shows a screen. `created` gets it as soon as it has an ID."""
         if not self.agent_jar.is_file():
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
+        if not profile.project.is_dir():
+            raise BridgeError('BAD_PROFILE', f'{profile.name}: the project folder does not exist.')
         command = self._command(profile)
+        self.tidy()
+        with self._preparing:
+            lock, slots = self._reserve(profile)
+            self._loading += 1
+        try:
+            game = self._run(profile, command, lock, slots)
+            try:
+                created(game)
+                self._wait_until_ready(game, cancel or threading.Event())
+                game.phase = 'running'
+            except BaseException as e:  # also Ctrl+C while the game is loading
+                if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
+                    self._leave_alone(game)
+                else:
+                    self._give_up(game)
+                raise
+        finally:
+            with self._preparing:
+                self._loading -= 1
+        self.games.append(game)
+        return game
+
+    def tidy(self) -> None:
+        """Frees what belongs to games that have ended, for example because the author closed the window."""
+        for game in list(self.games):
+            if game.phase == 'running' and not game.running():
+                game.finish()
+        for entry in list(self._foreign):
+            game, process = entry
+            if not is_same_process(*process) and game._build.poll() is not None and entry in self._foreign:
+                self._foreign.remove(entry)
+                game.release()
+
+    def left_over(self) -> list[dict]:
+        """Games of servers that were killed. They may hold unsaved work, so ending them is up to the author."""
+        found = []
+        for lock in self._locks():
+            try:
+                old = json.loads(lock.read_text(encoding='utf-8'))
+                if not is_same_process(old['pid'], old['started_ms']) and (pid := self._process_of(old)):
+                    found.append({'game': Path(old['folder']).name, 'process': pid})
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # being written, or already gone
+        return found
+
+    def _reserve(self, profile: Profile) -> tuple[Path, Slots]:
+        self._free_after_dead_servers()
         lock = self._lock_run_folder(profile.run_dir)
         try:
-            free = free_memory()
-            if free < MIN_FREE_GB << 30:
+            free, needed = free_memory(), MIN_FREE_GB + LOADING_GB * self._loading
+            if free < needed << 30:
+                also = ' while another one is loading' if self._loading else ''
                 raise BridgeError('NOT_ENOUGH_MEMORY', f'Only {free / (1 << 30):.1f} GB of memory is free; '
-                                                       f'a game needs {MIN_FREE_GB} GB. Close something first.')
-            slots = Slots.reserve(self._slot_bases)
-        except BaseException:
-            lock.unlink()
+                                                       f'a game needs {needed} GB{also}. Close something first.')
+            return lock, Slots.reserve(self._slot_bases)
+        except BaseException as e:
+            remove(lock)
+            if isinstance(e, BridgeError) and e.code == 'NO_FREE_SLOT' and (left := self.left_over()):
+                games = ', '.join(f'{game["game"]} (process {game["process"]})' for game in left)
+                raise BridgeError(e.code, f'{e.message} From an earlier session still running: {games}.') from None
             raise
+
+    def _run(self, profile: Profile, command: list[str], lock: Path, slots: Slots) -> GameHandle:
         log = None
         try:
             prepare_run_folder(profile.run_dir)
             game_id, folder, token = create_session(self.home, profile)
             log = (folder / 'gradle.log').open('wb')
-            build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder),
-                                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            started_at = time.time()
+            try:
+                build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder),
+                                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            except FileNotFoundError:
+                raise BridgeError('BAD_PROFILE', f'{profile.name}: {profile.gradle[0]} was not found in the project.') from None
         except BaseException:
             if log:
                 log.close()
             slots.release()
-            lock.unlink()
+            remove(lock)
             raise
-        game = GameHandle(game_id, folder, token, profile.run_dir, build, log, slots, lock, self._stop_limit_s)
+        return GameHandle(game_id, folder, token, profile, build, log, slots, lock, self._stop_limit_s,
+                          self._save_limit_s, started_at)
+
+    @staticmethod
+    def _give_up(game: GameHandle) -> None:
+        """Ends what a failed or cancelled start left behind."""
         try:
-            self._write_lock(lock, folder=str(folder.resolve()), slots=[str(p.resolve()) for p in slots.paths],
-                             build=[build.pid, process_started_ms(build.pid)])
-            self._wait_until_ready(game, build, profile.start_timeout_s)
-        except BridgeError as e:
-            if e.code != 'NOT_OUR_GAME':
-                if game.pid:
-                    end_process(game.pid, game._started_ms)
-                end_own_console(build, 10)
-            game._release()
-            raise
-        except BaseException:  # Ctrl+C while the game is loading
-            if game.pid:
-                end_process(game.pid, game._started_ms)
-            end_own_console(build, 10)
-            game._release()
-            raise
-        self.games.append(game)
-        return game
+            if game.phase != 'ended':
+                game.end_now()
+                late = read_answer(game.folder, 'game.json')  # written while Gradle was being ended
+                if late and not game.pid:
+                    end_process(late['pid'], late['started_ms'])
+        finally:
+            game.release()
+
+    def _leave_alone(self, game: GameHandle) -> None:
+        """Whatever this process is, it isn't ours to end. Its run folder and slot stay taken until it's gone."""
+        pid = (read_answer(game.folder, 'game.json') or read_answer(game.folder, 'error.json') or {}).get('pid', 0)
+        process = [pid, process_started_ms(pid) or 0]
+        self._note(game, other=process)
+        self._foreign.append((game, process))
 
     @staticmethod
     def _command(profile: Profile) -> list[str]:
@@ -193,6 +168,12 @@ class Launcher:
             'CAKE_MINECRAFT_MCP_SESSION': str(folder.resolve()),
         }
 
+    def _locks(self) -> list[Path]:
+        try:
+            return [path for path in (self.home / 'locks').iterdir() if not path.suffix]
+        except FileNotFoundError:
+            return []
+
     def _lock_run_folder(self, run_dir: Path) -> Path:
         locks = self.home / 'locks'
         locks.mkdir(parents=True, exist_ok=True)
@@ -211,54 +192,88 @@ class Launcher:
                                                            f'If no game uses the folder, delete {lock}.') from None
                 if is_same_process(*owner):
                     break
-                self._refuse_leftover_game(old)
-                Slots.release_of_dead([Path(p) for p in old.get('slots', [])], old['pid'])
-                lock.unlink(missing_ok=True)
+                if pid := self._process_of(old):
+                    raise BridgeError('LEFTOVER_GAME', f'A game from an earlier session still uses this run folder '
+                                                       f'(process {pid}). Close it first.')
+                self._free(lock, old)
         raise BridgeError('RUN_FOLDER_IN_USE', f'Another game already uses this run folder ({run_dir.name}).')
+
+    def _free_after_dead_servers(self) -> None:
+        """Otherwise their slots would stay taken until somebody starts a game in the same run folder."""
+        for lock in self._locks():
+            try:
+                old = json.loads(lock.read_text(encoding='utf-8'))
+                if not is_same_process(old['pid'], old['started_ms']) and not self._process_of(old):
+                    self._free(lock, old)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # only whoever wants this run folder has to know
+
+    @staticmethod
+    def _free(lock: Path, old: dict) -> None:
+        Slots.release_of_dead([Path(p) for p in old.get('slots', [])], old['pid'])
+        remove(lock)
 
     @staticmethod
     def _write_lock(lock: Path, **more) -> None:
         """Who holds the run folder, and what to look for if that server is gone."""
         me = os.getpid()
-        temp = lock.with_suffix(f'.{me}.tmp')
-        temp.write_text(json.dumps({'pid': me, 'started_ms': process_started_ms(me)} | more), encoding='utf-8')
-        os.replace(temp, lock)
+        write_whole(lock, json.dumps({'pid': me, 'started_ms': process_started_ms(me)} | more).encode())
+
+    def _note(self, game: GameHandle, /, **more) -> None:
+        self._write_lock(game._lock, folder=str(game.folder.resolve()), slots=[str(p.resolve()) for p in game._slots.paths],
+                         build=[game._build.pid, process_started_ms(game._build.pid)], **more)
 
     @staticmethod
-    def _refuse_leftover_game(old: dict) -> None:
-        """The server that started it was killed. Its game may hold unsaved work, so it isn't ours to end."""
+    def _process_of(old: dict) -> int | None:
+        """What still runs of the game this lock was for. The build comes last: it's no use to the author."""
         if 'folder' not in old:
-            return
-        game = read_answer(Path(old['folder']), 'game.json')
-        for pid, started_ms in ([(game['pid'], game['started_ms'])] if game else []) + [old['build']]:
+            return None
+        file, game = Path(old['folder']) / 'game.json', None
+        for _ in range(10):
+            if (game := read_answer(file.parent, file.name)) or not file.exists():
+                break
+            time.sleep(0.1)
+        known = [[game['pid'], game['started_ms']]] if game else []
+        for pid, started_ms in known + [old[key] for key in ('game', 'other', 'build') if key in old]:
             if started_ms and is_same_process(pid, started_ms):
-                raise BridgeError('LEFTOVER_GAME', f'A game from an earlier session still uses this run folder '
-                                                   f'(process {pid}). Close it first.')
+                return pid
+        return None
 
-    @staticmethod
-    def _wait_until_ready(game: GameHandle, build: subprocess.Popen, limit_s: float) -> None:
-        end = time.monotonic() + limit_s
+    def _wait_until_ready(self, game: GameHandle, cancel: threading.Event) -> None:
+        self._note(game)
+        limit_s = game.profile.start_timeout_s
+        end, crashed_at = time.monotonic() + limit_s, None
         while time.monotonic() < end:
-            if error := read_answer(game.folder, 'error.json'):
-                game._attach(error)  # the game itself may run well, but nobody could control it
-                raise BridgeError(error['code'], error['message'])
-            if not game.pid and (info := read_answer(game.folder, 'game.json')):
-                game._attach(info)
-            if game.pid and game._running():
-                try:
-                    if game.call('status')['state'] in READY:
-                        return
-                except BridgeError as e:
-                    if e.code not in ('GAME_NOT_RESPONDING', 'NOT_RUNNING'):  # busy while it loads
-                        raise
-            elif game.pid or build.poll() is not None:
-                raise Launcher._ended_early(game.folder)
-            time.sleep(0.25)
+            if cancel.is_set():
+                raise BridgeError('START_CANCELLED', f'The start of {game.game_id} was cancelled.')
+            if not game.pid:
+                if error := read_answer(game.folder, 'error.json'):
+                    game.attach(error)  # the game itself may run well, but nobody could control it
+                    if not game.running():
+                        game.finish()
+                        if game.crashed:
+                            raise game.early_end_error()
+                    raise BridgeError(error['code'], error['message'])
+                elif info := read_answer(game.folder, 'game.json'):
+                    game.attach(info)
+                    self._note(game, game=game.identity)
+            if not game.running() and (game.pid or game._build.poll() is not None):
+                game.finish()
+                raise game.early_end_error()
+            if report := game.crash_report():
+                crashed_at = crashed_at or time.monotonic()
+                if time.monotonic() - crashed_at > CRASH_WINDOW_S:
+                    raise crash_error(game.game_id, report, ' while loading')
+            elif game.pid and self._shows_a_screen(game):
+                return
+            cancel.wait(0.25)
         raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
 
     @staticmethod
-    def _ended_early(folder: Path) -> BridgeError:
-        text = (folder / 'gradle.log').read_text(encoding='utf-8', errors='replace')
-        last = '\n'.join([line for line in text.splitlines() if line.strip()][-15:])
-        code = 'BUILD_FAILED' if 'BUILD FAILED' in text else 'GAME_ENDED_EARLY'
-        return BridgeError(code, f'The run ended before the game was ready. Last lines of gradle.log:\n{last}')
+    def _shows_a_screen(game: GameHandle) -> bool:
+        try:
+            return game.call('status')['state'] in READY
+        except BridgeError as e:
+            if e.code not in ('GAME_NOT_RESPONDING', 'NOT_RUNNING', 'GAME_CRASHED'):  # busy, or ended just now
+                raise
+            return False

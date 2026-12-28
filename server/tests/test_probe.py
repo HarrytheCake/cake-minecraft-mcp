@@ -123,6 +123,12 @@ def test_a_crash_is_never_a_clean_stop(tmp_path, monkeypatch, capsys):
     assert 'PASS fake click' in out and 'FAIL fake stop' in out
 
 
+def test_a_crash_while_closing_is_a_failure(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'crash_on_stop', '--checks', 'status')
+    assert result == 1
+    assert 'FAIL fake stop' in out
+
+
 def test_an_error_code_at_the_end_is_a_failure(tmp_path, monkeypatch, capsys):
     result, out = run(tmp_path, monkeypatch, capsys, 'bad_exit', '--checks', 'status')
     assert result == 1
@@ -148,7 +154,7 @@ def test_every_game_is_stopped_even_if_one_stop_fails(tmp_path, monkeypatch, cap
     assert seen == ['left-1', 'right-1']
 
 
-@pytest.mark.parametrize('state', ['not_running', 'not_responding'])
+@pytest.mark.parametrize('state', ['not_running', 'not_responding', 'crashed'])
 def test_a_dead_neighbour_is_not_unaffected(state):
     class Neighbour:
         game_id = 'right-1'
