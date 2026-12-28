@@ -215,7 +215,8 @@ def test_waiting_for_a_log_line(setup):
         assert found['code'] == 'NO_MATCH' and found['last_lines'][-1].endswith('重载 42 done')
         assert '重载 42 done' in found['message'] and found['position']
 
-        assert (await error(client, 'mc_wait_log', regex='('))['code'] == 'BAD_REGEX'
+        for position in (0, found['position']):  # with lines to look at, and without
+            assert (await error(client, 'mc_wait_log', regex='(', limit_s=0, position=position))['code'] == 'BAD_REGEX'
         for wrong in ({}, {'text': 'a', 'regex': 'b'}, {'text': ''}, {'regex': ''}):
             assert (await error(client, 'mc_wait_log', **wrong))['code'] == 'BAD_REQUEST'
         await refused(client, 'mc_wait_log', 'limit_s', text='a', limit_s=301)

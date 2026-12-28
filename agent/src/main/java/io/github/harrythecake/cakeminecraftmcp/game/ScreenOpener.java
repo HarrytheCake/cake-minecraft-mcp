@@ -81,6 +81,10 @@ final class ScreenOpener {
 				}
 				Thread.sleep(20);
 			}
+		} catch (BridgeError e) {
+			if (!"GAME_NOT_RESPONDING".equals(e.code())) throw e;
+			throw new BridgeError(e.code(), (pressed != null ? "The key was pressed. After that: " : "The game was told to change the screen. After that: ")
+					+ e.getMessage());
 		} finally {
 			if (!settled && pressed != null) game.later(() -> takeBack(pressed)); // a key reported as failed must not work later
 		}

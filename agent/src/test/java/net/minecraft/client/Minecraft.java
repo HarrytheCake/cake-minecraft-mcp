@@ -101,6 +101,19 @@ public class Minecraft implements Executor {
 	}
 
 	/** 26.4.1 */
+	public class Gui {
+		public Screen screen() {
+			return screen;
+		}
+
+		public Object overlay() {
+			return overlay;
+		}
+	}
+
+	public final Gui gui = new Gui();
+
+	/** 26.4.1 */
 	public static class GameRenderer {
 		public RenderTarget mainRenderTarget() {
 			return new RenderTarget("new");
@@ -153,6 +166,11 @@ public class Minecraft implements Executor {
 	@Override
 	public void execute(Runnable task) {
 		tasks.add(task);
+	}
+
+	/** Forgets what waits, as the game does when it leaves a world. */
+	public void dropAllTasks() {
+		tasks.clear();
 	}
 
 	/** Not the one the bridge should pick. */

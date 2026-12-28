@@ -1,9 +1,13 @@
 """A pattern from an agent may need years. It must not hold up the server."""
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
+from cake_minecraft_mcp import matcher as matcher_module
 from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.matcher import Matcher
 from cake_minecraft_mcp.system import process_started_ms
@@ -43,6 +47,22 @@ def test_an_endless_pattern_is_ended_and_blocks_nobody():
     assert time.monotonic() - begin < 5
     assert max(b - a for a, b in zip(ticks, ticks[1:])) < 0.5  # everything else went on
     assert process_started_ms(pid) is None
+
+
+def test_a_wrong_pattern_is_found_without_any_line():
+    with pytest.raises(BridgeError) as e:
+        with Matcher('(unclosed') as matcher:
+            matcher.first([])
+    assert e.value.code == 'BAD_REGEX'
+
+
+def test_a_slow_pattern_ends_even_if_nobody_ends_it():
+    """The server may be killed meanwhile."""
+    program = Path(matcher_module.__file__).with_name('matcher_process.py')
+    begin = time.monotonic()
+    result = subprocess.run([sys.executable, '-I', '-S', str(program), '1'], timeout=20, capture_output=True,
+                            input=b'"(a+)+$"\n["' + b'a' * 60 + b'b"]\n', creationflags=subprocess.CREATE_NO_WINDOW)
+    assert result.returncode and time.monotonic() - begin < 10
 
 
 def test_nothing_stays_behind():

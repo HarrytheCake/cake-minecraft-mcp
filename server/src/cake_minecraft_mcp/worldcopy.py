@@ -5,6 +5,7 @@ import shutil
 import stat
 import threading
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 from .client import BridgeError
@@ -32,8 +33,8 @@ def copy_world(template: Path | None, run_dir: Path, cancel: threading.Event | N
 
     try:
         if target.exists():
-            _delete(target)
-        target.mkdir(parents=True)
+            _empty(target, keep=MARKER)
+        target.mkdir(parents=True, exist_ok=True)
         (target / MARKER).write_text(MARKER_TEXT, encoding='utf-8')  # first, so half a copy is ours as well
         shutil.copytree(template, target, ignore=shutil.ignore_patterns(LOCK, MARKER), copy_function=copy_file, dirs_exist_ok=True)
         _allow_commands(target / 'level.dat')
@@ -72,6 +73,8 @@ def _check_ours(target: Path) -> None:
     _check_no_link(target.parent)
     _check_no_link(target)
     marker = target / MARKER
+    if target.is_dir() and not any(target.iterdir()):
+        return  # there's nothing to lose
     if not marker.is_file() or _is_link(marker):
         raise BridgeError('WORLD_NOT_OURS', f'{target} has no file {MARKER}, so the bridge did not make this world and '
                                             f'leaves it alone. Ask the author to move or rename it.')
@@ -98,17 +101,21 @@ def _check_closed(world: Path, why: str) -> None:
         raise BridgeError('WORLD_IN_USE', f'{why} Close it first: {world}') from None
 
 
-def _delete(folder: Path) -> None:
-    """A link goes, but nothing it leads to. The marker goes last, so that an interrupted deletion can be repeated."""
-    for path in sorted(folder.iterdir(), key=lambda p: p.name == MARKER):
+def _empty(folder: Path, keep: str | None = None) -> None:
+    """A link goes, but nothing it leads to. The copy's folder and its marker stay: they say that a rest is ours too."""
+    for path in folder.iterdir():
         if _is_link(path):
             os.unlink(path)
         elif path.is_dir():
-            _delete(path)
-        else:
-            try:
-                os.unlink(path)
-            except PermissionError:  # perhaps read-only
-                path.chmod(stat.S_IWRITE)
-                os.unlink(path)
-    folder.rmdir()
+            _empty(path)
+            _remove(os.rmdir, path)
+        elif path.name != keep:
+            _remove(os.unlink, path)
+
+
+def _remove(how: Callable[[Path], None], path: Path) -> None:
+    try:
+        how(path)
+    except PermissionError:  # perhaps read-only
+        path.chmod(stat.S_IWRITE)
+        how(path)

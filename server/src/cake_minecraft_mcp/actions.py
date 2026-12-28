@@ -91,6 +91,8 @@ def wait_log(game: GameHandle, text: str | None, regex: str | None, limit_s: flo
         if e.code != 'GAME_NOT_RESPONDING':  # a busy game may be just what somebody waits for
             raise
     with Matcher(regex) if regex else nullcontext() as matcher:
+        if matcher:
+            matcher.first([])  # a wrong expression is an error now, not after a long wait
         while True:
             last_time = time.monotonic() >= end
             game.check_running()

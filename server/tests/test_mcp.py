@@ -112,7 +112,7 @@ def test_start_status_and_stop(setup):
         assert game.pop('seconds') < 30
         assert game == {'game': 'fake-1', 'profile': 'fake', 'minecraft': '1.20.4', 'loader': 'fabric', 'state': 'title',
                         'screen': 'TitleScreen', 'singleplayer': False, 'multiplayer': False, 'tick': None,
-                        'support': 'unverified', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
+                        'support': 'supported', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
                         'options': {'quiet_start': True, 'ignore_input': False}}
         assert seen and all(message.startswith(('fake-1: ', 'Preparing')) for _, message in seen)
         assert [n for n, _ in seen] == sorted({n for n, _ in seen})

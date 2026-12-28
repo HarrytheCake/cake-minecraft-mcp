@@ -27,6 +27,7 @@ class ClickOperationsTest {
 		boolean read = true;
 		boolean crash;
 		boolean canCancel = true;
+		Runnable onClick = () -> { };
 		int clicks;
 		int cancelled;
 		String last;
@@ -48,6 +49,7 @@ class ClickOperationsTest {
 			last = x + " " + y + " " + button;
 			held = modifiers;
 			client.press(x, y, button);
+			client.execute(onClick);
 		}
 
 		@Override
@@ -210,10 +212,63 @@ class ClickOperationsTest {
 		assertEquals(0, clicker.clicks);
 	}
 
+	/** The world is closed inside the click, and the game then forgets its tasks. */
+	@Test
+	void saveAndQuitIsNoFailure() throws Exception {
+		clicker.onClick = () -> {
+			try {
+				Thread.sleep(50);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			client.dropAllTasks();
+			client.setScreen(new Minecraft.TitleScreen());
+		};
+		Map<?, ?> result = click("x", 1.0, "y", 1.0, "shift", true);
+		assertEquals("title", ((Map<?, ?>) result.get("after")).get("state"));
+		assertEquals(0, clicker.held);
+	}
+
+	@Test
+	void aTimeoutAfterTheClickSaysThatItWasSent() {
+		add(new Game(Names.load("1.20.4", "mojang"), client, 100));
+		clicker.onClick = () -> {
+			try {
+				Thread.sleep(400);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		};
+		BridgeError e = assertThrows(BridgeError.class, () -> click("x", 1.0, "y", 1.0));
+		assertEquals("GAME_NOT_RESPONDING", e.code());
+		assertTrue(e.getMessage().startsWith("The click was sent."), e.getMessage());
+	}
+
+	@Test
+	void aPointIsRefusedWhileTheGameLoads() {
+		client.overlay = new Object();
+		assertEquals("GAME_LOADING", code("x", 1.0, "y", 1.0));
+		assertEquals(0, clicker.clicks);
+	}
+
+	@Test
+	void statusSaysWhereClicksDoNotWork() {
+		for (String version : new String[] {"1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
+			add(new Game(Names.load(version, "mojang"), client));
+			assertFalse(game.status().get("not_available").toString().contains("operation=click"), version);
+		}
+		add(new Game(Names.load("1.12.2", "mcp"), client));
+		assertTrue(game.status().get("not_available").toString().contains("operation=click"));
+	}
+
 	/** 1.12.2 to 26.4.1 have no names for screens yet. */
 	@Test
 	void anotherVersionStillClicksAPoint() throws Exception {
 		add(new Game(Names.load("1.20.1", "mojang"), client));
+		click("x", 10.0, "y", 20.0, "unit", "gui");
+		assertEquals("20.0 40.0 0", clicker.last);
+		add(new Game(Names.load("1.12.2", "mcp"), client));
+		clicker.clicks = 0;
 		click("x", 10.0, "y", 20.0);
 		assertEquals("10.0 20.0 0", clicker.last);
 		assertEquals("NOT_ON_THIS_VERSION", code("text", "Options..."));

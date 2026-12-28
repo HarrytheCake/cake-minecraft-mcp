@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -199,6 +200,77 @@ class GameTest {
 		});
 		assertEquals("GAME_NOT_RESPONDING", assertThrows(BridgeError.class, game::status).code());
 		thaw.countDown();
+	}
+
+	/** Holds the main thread, and then forgets everything that came meanwhile. */
+	void forgetAfter(long ms) {
+		client.execute(() -> {
+			try {
+				Thread.sleep(ms);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			client.dropAllTasks();
+		});
+	}
+
+	@Test
+	void aQuestionIsAskedAgainIfTheGameForgetsIt() {
+		int[] ran = {0};
+		forgetAfter(20);
+		assertEquals("answer", game.onMainThread(() -> {
+			ran[0]++;
+			return "answer";
+		}));
+		forgetAfter(20);
+		assertEquals("starting", game.status().get("state"));
+		game.onMainThread(() -> null);
+		assertEquals(1, ran[0]);
+	}
+
+	/** By then the game may show something else, and a click would hit that. */
+	@Test
+	void anActionIsNotRepeatedIfTheGameForgetsIt() {
+		boolean[] ran = {false};
+		forgetAfter(20);
+		assertEquals("GAME_NOT_RESPONDING", assertThrows(BridgeError.class, () -> game.act(() -> ran[0] = true)).code());
+		game.onMainThread(() -> null);
+		assertFalse(ran[0]);
+	}
+
+	@Test
+	void workThatHasBegunIsReportedAsSuch() {
+		CountDownLatch thaw = new CountDownLatch(1);
+		BridgeError e = assertThrows(BridgeError.class, () -> game.act(() -> {
+			thaw.await();
+			return null;
+		}));
+		thaw.countDown();
+		assertEquals("GAME_NOT_RESPONDING", e.code());
+		assertTrue(e.getMessage().contains("began"), e.getMessage());
+	}
+
+	@Test
+	void aClassBrokenByAModSwitchesOffOnlyItsOperation() {
+		client.screen = new Minecraft.TitleScreen();
+		Game broken = with("slot.class", "broken.Broken");
+		broken.needs("screen", () -> broken.type("slot.class"));
+		broken.needs("command", () -> {
+			throw new RuntimeException("Mixin transformation failed", new IllegalStateException("somemod.mixins.json:SlotMixin"));
+		});
+		Map<String, Object> status = broken.status();
+		assertEquals("title", status.get("state"));
+		String missing = status.get("not_available").toString();
+		assertTrue(missing.contains("broken.Broken") && missing.contains("ClassFormatError"), missing);
+		assertTrue(missing.contains("somemod.mixins.json:SlotMixin"), missing);
+	}
+
+	@Test
+	void aServerThatSetsItsClientUpAgainIsStillAServer() {
+		client.screen = new ServerReconfigScreen();
+		assertEquals(true, game.status().get("multiplayer"));
+		client.singleplayer = true;
+		assertEquals(false, game.status().get("multiplayer"));
 	}
 
 	@Test

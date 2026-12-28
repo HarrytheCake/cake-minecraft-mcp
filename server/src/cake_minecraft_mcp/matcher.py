@@ -36,7 +36,7 @@ class Matcher:
         """The index of the first line with a match."""
         if not self._process:
             helper = Path(__file__).with_name('matcher_process.py')
-            self._process = start_in_own_console([sys.executable, '-I', '-S', str(helper)], stdin=subprocess.PIPE,
+            self._process = start_in_own_console([sys.executable, '-I', '-S', str(helper), str(self._limit_s + 1)], stdin=subprocess.PIPE,
                                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self._ask(self._pattern)
         for start in range(0, len(lines), GROUP):

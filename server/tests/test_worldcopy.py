@@ -4,6 +4,8 @@ import gzip
 import msvcrt
 import os
 import stat
+import subprocess
+import sys
 import threading
 
 import pytest
@@ -192,6 +194,43 @@ def test_an_interrupted_deletion_can_be_repeated(folders, monkeypatch):
     assert monkey and (copy / MARKER).exists()
     copy_world(template, run)
     assert 'zz' not in files(copy)
+
+
+def test_a_template_with_read_only_folders_can_be_copied_again_and_again(folders):
+    template, run = folders
+    for folder in (template / 'region', template):
+        os.chmod(folder, stat.S_IREAD)
+        assert folder.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY
+    try:
+        for _ in range(4):
+            copy_world(template, run)
+            assert set(files(run / 'saves' / WORLD)) == {MARKER, 'level.dat', 'region/r.0.0.mca'}
+    finally:
+        for folder in (template / 'region', template):
+            os.chmod(folder, stat.S_IWRITE)
+
+
+def test_a_program_that_sits_in_the_copy(folders):
+    """Windows deletes no folder that is a program's current one."""
+    template, run = folders
+    copy_world(template, run)
+    copy = run / 'saves' / WORLD
+    program = subprocess.Popen([sys.executable, '-c', 'input()'], cwd=copy, stdin=subprocess.PIPE,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        (copy / 'old').write_bytes(b'')
+        copy_world(template, run)
+        assert set(files(copy)) == {MARKER, 'level.dat', 'region/r.0.0.mca'}
+    finally:
+        program.communicate(b'\n')
+    copy_world(template, run)
+
+
+def test_an_empty_folder_is_no_world_of_the_author(folders):
+    template, run = folders
+    (run / 'saves' / WORLD).mkdir(parents=True)
+    copy_world(template, run)
+    assert (run / 'saves' / WORLD / MARKER).exists()
 
 
 @pytest.mark.parametrize('before', [b'\0', b'\1'])

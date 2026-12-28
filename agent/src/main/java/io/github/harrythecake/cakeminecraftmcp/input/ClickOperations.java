@@ -31,6 +31,10 @@ public final class ClickOperations {
 	public void addTo(Map<String, Operation> operations) {
 		operations.put("window", args -> window());
 		operations.put("click", this::click);
+		game.needs("click", () -> {
+			game.names().check(game.client().getClass(), "client.gui_width");
+			game.names().check(game.client().getClass(), "client.gui_height");
+		});
 	}
 
 	private Map<String, Object> window() {
@@ -63,6 +67,7 @@ public final class ClickOperations {
 		result.put("before", game.act(() -> {
 			int[] size = clicker.windowSize();
 			if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
+			game.refuseWhileLoading();
 			double[] at = {x, y};
 			if (!atPoint) {
 				Screens.Spot spot = target != null ? screens.byId(target) : screens.byText(text);
@@ -97,10 +102,19 @@ public final class ClickOperations {
 				Thread.sleep(10);
 			}
 			settled = true;
+			if (modifiers != 0) { // a game that left its world has forgotten the release above
+				game.onMainThread(() -> {
+					clicker.release();
+					return null;
+				});
+			}
+			result.put("after", game.onMainThread(game::statusNow));
+		} catch (BridgeError e) {
+			if (!"GAME_NOT_RESPONDING".equals(e.code())) throw e;
+			throw new BridgeError(e.code(), "The click was sent. After that: " + e.getMessage());
 		} finally {
 			if (!settled) clicker.cancel(); // a click reported as failed must not happen later
 		}
-		result.put("after", game.onMainThread(game::statusNow));
 		if (!atPoint) result.put("clicked", clicked);
 		return result;
 	}
