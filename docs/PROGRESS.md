@@ -14,15 +14,15 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 ## Step 4: compare with today's method
 
-- [ ] 4a Choose three real checks and write down what each must find
-- [ ] 4b Today's method: time and game starts for each
+- [x] 4a Choose three real checks and write down what each must find
+- [ ] 4b Today's method: time and game starts for each (self-tests as they are: done, 63 to 68 s each)
 - [ ] 4c The bridge: the same
 - [ ] 4d `results/step-4.md`, decide whether to go on
 - [ ] 4e Review, fixes, push
 
 ## Step 5: `mc_use` and `mc_call` on 1.20.4
 
-- [ ] 5a Plan with the exact contract
+- [x] 5a [Plan](plans/2026-12-28-step-5-use-and-call.md) with the exact contract
 - [ ] 5b `mc_use` in the agent
 - [ ] 5c `mc_call` in the agent, with the allow-list
 - [ ] 5d Both in the server
