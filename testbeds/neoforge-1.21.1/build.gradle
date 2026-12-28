@@ -1,0 +1,19 @@
+// The smallest NeoForge project that starts Minecraft 1.21.1. Its mod does nothing: the bridge is what's being tested.
+plugins {
+	id 'java'
+	id 'net.neoforged.moddev' version '2.0.152'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+neoForge {
+	version = '21.1.269'
+	runs {
+		client { client() }
+	}
+	mods {
+		bridge_testbed { sourceSet sourceSets.main }
+	}
+}
