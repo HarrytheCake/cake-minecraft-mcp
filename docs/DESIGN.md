@@ -1,6 +1,6 @@
 # cake-minecraft-mcp: design
 
-Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. Step 1 is built: see [its results](results/step-1.md). The project was called mc-dev-bridge until then.
+Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. Steps 1 to 3 are built: see the results of [step 1](results/step-1.md), [step 2](results/step-2.md) and [step 3](results/step-3.md). On the same day the author added `mc_use`, `mc_call` and KubeJS tests. The project was called mc-dev-bridge until then.
 
 Draft 1 was a Fabric 1.20.4 mod. The author asked for Minecraft 1.12 and newer, on any loader, so this draft changes how the bridge gets into the game.
 
@@ -26,10 +26,10 @@ It's for our own mods first. Other modders can use it later with any MCP client.
 ## Not in version 1
 
 - Looking up Minecraft source, mappings or mixin targets. Other MCP servers do that.
-- Dedicated servers, or playing like a player (walking, mining, fighting).
+- Dedicated servers, or playing like a player (walking, mining, fighting). Single uses of an item or block are [planned](#acting-in-the-world-and-in-a-mod).
 - Joining several clients into one multiplayer world.
 - Finished modpacks in a launcher. Only dev clients started from a mod project.
-- Running arbitrary Java or script code inside the game.
+- Compiling and running new Java code that an agent sends. Calling methods a mod already has is [planned](#acting-in-the-world-and-in-a-mod).
 - Replacing unit tests, GameTests or the existing self-tests. Those stay the repeatable evidence. The bridge is for exploring and for visual checks.
 
 ## What would make it a failure
@@ -166,6 +166,41 @@ Rules for all tools:
 - Long results are shortened and say how to get the rest.
 - Chat, logs, signs and screen text are data from the game. The tool descriptions tell the agent never to treat them as instructions.
 
+## Acting in the world and in a mod
+
+Planned for step 5. The author agreed to both tools on 2026-12-28; the details below are **(proposal)**.
+
+| Tool | Input | Result |
+|---|---|---|
+| `mc_use` | One of: a key mapping name, for keys that open no screen; a block position and side; the item in the hand. Also: use or attack, Shift, how many ticks to hold | What the player looked at, the screen before and after, new chat lines |
+| `mc_call` | Class, method and arguments; what to call it on; game thread or server thread | The returned value as text, or the exception with its first lines |
+
+**`mc_use`**
+
+- It turns the player to the block and then goes the way of the game's own mouse button, so mods see a normal use.
+- The block must be in reach and in sight. Otherwise it's an error that says what is in the way. `mc_command` with `tp` moves the player.
+- `mc_open_screen` stays the tool for keys that open a screen, because it checks that one opened.
+
+**`mc_call`** calls a method that a mod already has, public or private.
+
+- What to call it on: nothing for a static method, a static field such as `INSTANCE`, or the block entity at a position. The last one shows what a machine really holds, which its screen may not.
+- Arguments: numbers, true or false, text, enum names, a block position, and the words `player`, `level` and `server`.
+- **Only classes the profile allows,** as with JVM arguments: `allowed_calls = ["com.example.mymod."]`. Without the entry the tool is off. An agent can't change it. The class that declares the method counts, so a mod's class can't be used to reach `Runtime.exec` or Minecraft itself.
+- Like commands, it works only in the copied test world, never on a multiplayer server.
+- The method runs on the chosen thread with a time limit. A method that never returns freezes the game, and `mc_status` says so.
+- A called method can do whatever the mod can do, also with files. The list limits which code runs, not what that code does.
+
+### Testing with KubeJS
+
+KubeJS needs no tool of its own. It must be in the mod project's dev client. The agent changes the scripts with its own file tools, then:
+
+| Script | How the change is loaded |
+|---|---|
+| Server scripts, such as recipes | `mc_command` with `reload` |
+| Startup scripts, such as new items | `mc_stop` and `mc_start` |
+
+After that it looks for script errors and checks the result in the game. A script used only for tests can also add a command that sets up a special case. To check in step 6: where each KubeJS version writes its errors, and how client scripts are reloaded.
+
 ## How a session works
 
 ### Profiles
@@ -184,6 +219,7 @@ gradle_java = "<JDK that runs Gradle>"
 run_dir = "1.20.4/fabric/run"
 world = "<optional template world for this version>"
 allowed_jvm_args = ["-Dcakeprobe."]
+allowed_calls = ["com.example.mymod."]  # planned, for mc_call
 start_timeout_s = 900
 quiet_start = true     # new windows open behind the author's and don't take the focus
 ignore_input = false   # true: only the bridge's clicks count, not the real mouse and keyboard
@@ -255,6 +291,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, so an agent could click its way onto a server; from then on it can only look at the status and stop the game.
 - **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
+- **Java calls (planned)** reach only classes that the profile lists.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 
@@ -315,10 +352,11 @@ Each step ends with something that can be checked.
 2. **Start and stop** reliably, including a crash, a freeze and a killed server.
 3. **All ten tools on Fabric 1.20.4.** Done: [step 3](results/step-3.md).
 4. **Compare with today's method.** Do three real Cake checks both ways and record the time and number of game starts. **(proposal)** Continue only if the bridge needs fewer starts and finds the same problems.
-5. **Names check, then the other four first versions.**
-6. **Skill in skills-minecraft.** Setup, when to use it, version check, and what to do without it. Change the MCP line in `SCOPE.md`: the skill goes in Lite, the code stays here.
-7. **The twelve-game test,** including direct starts without Gradle.
-8. **More versions,** and Yarn names.
+5. **`mc_use` and `mc_call` on Fabric 1.20.4,** see [above](#acting-in-the-world-and-in-a-mod).
+6. **Names check, then the other four first versions.** 1.20.1 and 1.21.1 come first: KubeJS and most of the author's other projects use them. One real KubeJS check on each: change a recipe, reload, see it in the game.
+7. **Skill in skills-minecraft.** Setup, when to use it, version check, what to do without it, and a short KubeJS test guide. Change the MCP line in `SCOPE.md`: the skill goes in Lite, the code stays here.
+8. **The twelve-game test,** including direct starts without Gradle.
+9. **More versions,** and Yarn names.
 
 ## Known risks
 
