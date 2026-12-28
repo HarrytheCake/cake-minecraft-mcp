@@ -1,0 +1,53 @@
+"""A stand-in for Gradle plus the game. FAKE_MODE chooses how it behaves."""
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from mc_dev_bridge.process import process_started_ms
+
+mode = os.environ.get('FAKE_MODE', '')
+folder = Path(os.environ['MC_DEV_BRIDGE_SESSION'])
+(folder / 'seen.json').write_text(json.dumps({'args': sys.argv, 'env': dict(os.environ), 'cwd': os.getcwd()}))
+if mode == 'build_failed':
+    print('error: cannot find symbol\n\nBUILD FAILED in 1s', flush=True)
+    sys.exit(1)
+session = json.loads((folder / 'session.json').read_text())
+done = threading.Event()
+started = time.time()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        ok = self.headers['Authorization'] == 'Bearer ' + session['token']
+        op = self.path.removeprefix('/v1/')
+        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        reply = {'protocol': 1, 'ok': True, 'result': {}}
+        if op == 'status':
+            state = 'starting' if time.time() - started < 0.4 else 'title'
+            reply['result'] = {'state': state, 'screen': 'TitleScreen', 'singleplayer': False}
+        elif op == 'stop' and mode != 'frozen':
+            threading.Timer(0.1, done.set).start()
+        elif op == 'refuse':
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_IN_WORLD', 'message': 'Open a world first.'}}
+        data = json.dumps(reply).encode()
+        self.send_response(200 if ok else 401)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+pid = os.getpid()
+info = {'protocol': 1, 'game_id': session['game_id'], 'port': server.server_port, 'pid': pid,
+        'started_ms': process_started_ms(pid) - (3_600_000 if mode == 'wrong_start' else 0)}
+(folder / 'game.json.tmp').write_text(json.dumps(info))
+os.replace(folder / 'game.json.tmp', folder / 'game.json')
+done.wait(1.5 if mode == 'closed_by_hand' else 60)

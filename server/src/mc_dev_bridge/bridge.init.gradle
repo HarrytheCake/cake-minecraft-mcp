@@ -1,0 +1,8 @@
+// Adds the bridge agent to one run task. Values come from environment variables, so no path is ever split.
+gradle.allprojects { p ->
+	p.tasks.withType(JavaExec).configureEach { t ->
+		if (t.path == System.getenv('MC_DEV_BRIDGE_TASK')) {
+			t.jvmArgs("-javaagent:${System.getenv('MC_DEV_BRIDGE_AGENT')}=${System.getenv('MC_DEV_BRIDGE_SESSION')}".toString())
+		}
+	}
+}

@@ -1,0 +1,35 @@
+"""The private folder one game shares with the server."""
+import json
+import secrets
+from pathlib import Path
+
+from .client import PROTOCOL
+from .profile import Profile
+
+
+def create_session(home: Path, profile: Profile) -> tuple[str, Path, str]:
+    """Returns the game's id, its folder and its token."""
+    sessions = home / 'sessions'
+    sessions.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        game_id = f'{profile.name}-{n}'
+        try:
+            (sessions / game_id).mkdir()
+            break
+        except FileExistsError:
+            n += 1
+    folder = sessions / game_id
+    token = secrets.token_hex(32)
+    (folder / 'session.json').write_text(json.dumps({
+        'protocol': PROTOCOL, 'game_id': game_id, 'token': token,
+        'mc_version': profile.mc_version, 'names': profile.names}), encoding='utf-8')
+    return game_id, folder, token
+
+
+def read_game(folder: Path) -> dict | None:
+    """What the agent wrote once it found the game, or None before that."""
+    try:
+        return json.loads((folder / 'game.json').read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
