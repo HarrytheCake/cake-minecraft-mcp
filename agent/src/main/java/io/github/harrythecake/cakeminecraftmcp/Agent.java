@@ -33,7 +33,7 @@ public final class Agent {
 		try {
 			Session session = Session.read(at);
 			Names names = Names.load(session.mcVersion, session.names);
-			Hooks hooks = new Hooks();
+			Hooks hooks = new Hooks(session.quietStart, session.ignoreInput);
 			hooks.install();
 			java.addTransformer(new InputTransformer(hooks)); // before the game loads its input library
 			daemon("cake-minecraft-mcp start", () -> {

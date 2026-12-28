@@ -86,6 +86,7 @@ public abstract class Clicker {
 	}
 
 	private static Class<?> parameterType(Object arg) {
+		if (arg instanceof String) return CharSequence.class; // LWJGL takes text that way
 		if (arg instanceof IntBuffer) return IntBuffer.class;
 		if (arg instanceof Long) return long.class;
 		if (arg instanceof Integer) return int.class;

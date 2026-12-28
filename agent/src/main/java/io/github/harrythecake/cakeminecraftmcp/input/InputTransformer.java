@@ -4,7 +4,6 @@ import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -17,44 +16,53 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
-/** Lets the bridge send clicks and stops the game from capturing the real mouse. Without {@link Hooks} nothing changes. */
+/**
+ * Lets the bridge send clicks and stops the game from capturing the real mouse. With the session's options it also keeps
+ * new windows in the background. Without an option its methods stay as they are; without {@link Hooks#installed} all do.
+ */
 public final class InputTransformer implements ClassFileTransformer {
 	static final String GLFW = "org/lwjgl/glfw/GLFW";
 	static final String MOUSE = "org/lwjgl/input/Mouse";
-	private static final String SDL_MOUSE = "org/lwjgl/sdl/SDLMouse";
 	static final String SDL_EVENTS = "org/lwjgl/sdl/SDLEvents";
+	static final String SDL_VIDEO = "org/lwjgl/sdl/SDLVideo";
+	static final String WINDOWS_DISPLAY = "org/lwjgl/opengl/WindowsDisplay";
+	private static final Set<String> LIBRARIES = new HashSet<>(Arrays.asList(GLFW, MOUSE, SDL_EVENTS, SDL_VIDEO, WINDOWS_DISPLAY));
+	private static final String CREATE_WINDOW = "createWindow(Lorg/lwjgl/opengl/DrawableLWJGL;Lorg/lwjgl/opengl/DisplayMode;Ljava/awt/Canvas;II)";
+	/** What LWJGL 2 calls in createWindow to bring the window to the front. Two are native, so the calls are changed instead. */
+	private static final Set<String> TO_FRONT = new HashSet<>(Arrays.asList("showWindow", "setForegroundWindow", "grabFocus"));
 	private static final int ASM = Opcodes.ASM9;
 
-	/** class → methods, each with its descriptor up to the return type, which differs between versions */
-	private static final Map<String, Set<String>> TARGETS = new HashMap<>();
-
-	static {
-		TARGETS.put(GLFW, set("glfwSetCursorPosCallback(JLorg/lwjgl/glfw/GLFWCursorPosCallbackI;)",
-				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)", "glfwSetInputMode(JII)",
-				"glfwSetCursorPos(JDD)"));
-		TARGETS.put(MOUSE, set("next()", "setGrabbed(Z)", "setCursorPosition(II)"));
-		TARGETS.put(SDL_MOUSE, set("SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)"));
-	}
-
 	private final Hooks hooks;
+	/** class → methods, each with its descriptor up to the return type, which differs between versions */
+	private final Map<String, Set<String>> targets = new HashMap<>();
 
 	public InputTransformer(Hooks hooks) {
 		this.hooks = hooks;
+		change(GLFW, "glfwSetCursorPosCallback(JLorg/lwjgl/glfw/GLFWCursorPosCallbackI;)",
+				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)", "glfwSetInputMode(JII)",
+				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)");
+		change(MOUSE, "next()", "setGrabbed(Z)", "setCursorPosition(II)");
+		change("org/lwjgl/sdl/SDLMouse", "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
+		if (hooks.quietStart) {
+			change(GLFW, "nglfwCreateWindow(IIJJJ)"); // both variants of glfwCreateWindow end here
+			change(SDL_VIDEO, "nSDL_CreateWindow(JIIJ)", "SDL_CreateWindowWithProperties(I)");
+			change(WINDOWS_DISPLAY, CREATE_WINDOW, "destroyWindow()");
+		}
 	}
 
-	private static Set<String> set(String... values) {
-		return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(values)));
+	private void change(String type, String... methods) {
+		targets.computeIfAbsent(type, t -> new HashSet<>()).addAll(Arrays.asList(methods));
 	}
 
 	@Override
 	public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
-		if (GLFW.equals(name) || MOUSE.equals(name) || SDL_EVENTS.equals(name)) hooks.loaded(name, loader);
-		Set<String> targets = name == null ? null : TARGETS.get(name);
-		if (targets == null) return null;
+		if (LIBRARIES.contains(name)) hooks.loaded(name, loader);
+		Set<String> methods = targets.get(name);
+		if (methods == null) return null;
 		try {
 			ClassReader reader = new ClassReader(bytes);
 			ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-			Set<String> missing = new HashSet<>(targets);
+			Set<String> missing = new HashSet<>(methods);
 			reader.accept(new Changer(writer, name, missing), 0);
 			if (!missing.isEmpty()) Log.line("input: " + name + " has no " + missing);
 			return writer.toByteArray();
@@ -85,22 +93,62 @@ public final class InputTransformer implements ClassFileTransformer {
 		public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
 			MethodVisitor out = super.visitMethod(access, name, descriptor, signature, exceptions);
 			if (!missing.remove(name + descriptor.substring(0, descriptor.indexOf(')') + 1))) return out;
-			return new Head(out, owner, name, Type.getArgumentTypes(descriptor), frames);
+			if (name.equals("createWindow")) {
+				missing.addAll(TO_FRONT);
+				return new QuietCalls(out);
+			}
+			return new Head(out, owner, access, name, descriptor, frames);
+		}
+
+		/** Sends the calls that bring the window to the front through methods of our own, which ask the hook first. */
+		private final class QuietCalls extends MethodVisitor {
+			QuietCalls(MethodVisitor out) {
+				super(ASM, out);
+			}
+
+			@Override
+			public void visitMethodInsn(int opcode, String type, String name, String descriptor, boolean isInterface) {
+				boolean change = type.equals(owner) && missing.remove(name);
+				super.visitMethodInsn(opcode, type, change ? added(opcode, name, descriptor) : name, descriptor, isInterface);
+			}
+		}
+
+		private String added(int opcode, String name, String descriptor) {
+			String added = "cakeminecraftmcp$" + name;
+			boolean isStatic = opcode == Opcodes.INVOKESTATIC;
+			int access = Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC | (isStatic ? Opcodes.ACC_STATIC : 0);
+			MethodVisitor method = new Head(cv.visitMethod(access, added, descriptor, null, null), owner, access, name, descriptor, frames);
+			method.visitCode();
+			int slot = 0;
+			if (!isStatic) method.visitVarInsn(Opcodes.ALOAD, slot++);
+			for (Type arg : Type.getArgumentTypes(descriptor)) {
+				method.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
+				slot += arg.getSize();
+			}
+			method.visitMethodInsn(opcode, owner, name, descriptor, false);
+			method.visitInsn(Opcodes.RETURN);
+			method.visitMaxs(0, 0);
+			method.visitEnd();
+			return added;
 		}
 	}
 
-	/** Adds code before a static method's own code. */
+	/** Adds code before a method's own code. */
 	private static final class Head extends MethodVisitor {
 		private final String owner;
 		private final String name;
 		private final Type[] args;
+		private final Type result;
+		private final int firstSlot;
 		private final boolean frames;
 
-		Head(MethodVisitor out, String owner, String name, Type[] args, boolean frames) {
+		Head(MethodVisitor out, String owner, int access, String name, String descriptor, boolean frames) {
 			super(ASM, out);
 			this.owner = owner;
 			this.name = name;
-			this.args = args;
+			this.args = Type.getArgumentTypes(descriptor);
+			this.result = Type.getReturnType(descriptor);
+			this.firstSlot = (access & Opcodes.ACC_STATIC) == 0 ? 1 : 0;
 			this.frames = frames;
 		}
 
@@ -111,30 +159,30 @@ public final class InputTransformer implements ClassFileTransformer {
 			pushHook();
 			visitJumpInsn(Opcodes.IFNULL, original);
 			switch (name) {
-				case "glfwSetCursorPosCallback":
-				case "glfwSetMouseButtonCallback":
+				case "glfwSetInputMode": // the last argument = (int) hook(…)
+				case "showWindow":
 					callHook();
-					visitInsn(Opcodes.POP);
-					break;
-				case "glfwSetInputMode": // value = (int) hook(…)
-					callHook();
-					visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Integer");
-					visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false);
-					visitVarInsn(Opcodes.ISTORE, 3);
+					unbox("java/lang/Integer", "intValue", "()I");
+					visitVarInsn(Opcodes.ISTORE, lastSlot());
 					break;
 				case "setGrabbed": // the last argument becomes false
-					visitInsn(Opcodes.ICONST_0);
-					visitVarInsn(Opcodes.ISTORE, 0);
-					break;
 				case "SDL_SetWindowRelativeMouseMode":
 					visitInsn(Opcodes.ICONST_0);
-					visitVarInsn(Opcodes.ISTORE, 2);
+					visitVarInsn(Opcodes.ISTORE, lastSlot());
+					break;
+				case "glfwSetCursorPos": // moves the real mouse: do nothing
+				case "setCursorPosition":
+				case "SDL_WarpMouseInWindow":
+					visitInsn(Opcodes.RETURN);
 					break;
 				case "next":
-					nextFromHook(original);
+					callHook();
+					visitTypeInsn(Opcodes.CHECKCAST, "[I");
+					ifAnswered(original, "[I", this::nextFromHook);
 					break;
-				default: // moves the real mouse: do nothing
-					visitInsn(Opcodes.RETURN);
+				default:
+					callHook();
+					ifAnswered(original, "java/lang/Object", this::returnAnswer);
 			}
 			visitLabel(original);
 			if (frames) visitFrame(Opcodes.F_SAME, 0, null, 0, null);
@@ -162,7 +210,7 @@ public final class InputTransformer implements ClassFileTransformer {
 			visitInsn(Opcodes.ICONST_0);
 			visitLdcInsn(name);
 			visitInsn(Opcodes.AASTORE);
-			int slot = 0;
+			int slot = firstSlot;
 			for (int i = 0; i < args.length; i++) {
 				visitInsn(Opcodes.DUP);
 				visitIntInsn(Opcodes.BIPUSH, i + 1);
@@ -179,18 +227,48 @@ public final class InputTransformer implements ClassFileTransformer {
 			visitMethodInsn(Opcodes.INVOKESTATIC, type, "valueOf", descriptor, false);
 		}
 
-		/** int[] e = hook("next"); if (e != null) { fill the event fields; return true; } */
-		private void nextFromHook(Label original) {
-			callHook();
-			visitTypeInsn(Opcodes.CHECKCAST, "[I");
-			// no local variable: it would change the frame. The event stays on the stack until it is used up.
+		private int lastSlot() {
+			int slot = firstSlot;
+			for (int i = 0; i < args.length - 1; i++) slot += args[i].getSize();
+			return slot;
+		}
+
+		/** Null: go on with the method's own code. Otherwise the answer stays on the stack: a local variable would change the frame. */
+		private void ifAnswered(Label original, String type, Runnable then) {
 			Label found = new Label();
 			visitInsn(Opcodes.DUP);
 			visitJumpInsn(Opcodes.IFNONNULL, found);
 			visitInsn(Opcodes.POP);
 			visitJumpInsn(Opcodes.GOTO, original);
 			visitLabel(found);
-			if (frames) visitFrame(Opcodes.F_SAME1, 0, null, 1, new Object[] {"[I"});
+			if (frames) visitFrame(Opcodes.F_SAME1, 0, null, 1, new Object[] {type});
+			then.run();
+		}
+
+		/** The method returns the hook's answer; any answer will do if it returns nothing. */
+		private void returnAnswer() {
+			switch (result.getSort()) {
+				case Type.VOID:
+					break;
+				case Type.LONG:
+					unbox("java/lang/Long", "longValue", "()J");
+					break;
+				case Type.INT:
+					unbox("java/lang/Integer", "intValue", "()I");
+					break;
+				default:
+					visitTypeInsn(Opcodes.CHECKCAST, result.getInternalName());
+			}
+			visitInsn(result.getOpcode(Opcodes.IRETURN));
+		}
+
+		private void unbox(String type, String method, String descriptor) {
+			visitTypeInsn(Opcodes.CHECKCAST, type);
+			visitMethodInsn(Opcodes.INVOKEVIRTUAL, type, method, descriptor, false);
+		}
+
+		/** The answer is an int[]: fill the event fields and return true. */
+		private void nextFromHook() {
 			putFromEvent(0, "eventButton", "I");
 			putFromEvent(1, "eventState", "Z");
 			putFromEvent(2, "event_x", "I");

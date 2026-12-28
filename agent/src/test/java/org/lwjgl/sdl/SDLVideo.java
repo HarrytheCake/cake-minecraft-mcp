@@ -1,10 +1,27 @@
 package org.lwjgl.sdl;
 
 import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import org.lwjgl.PointerBuffer;
 
 public class SDLVideo {
+	public static final List<String> CALLS = new ArrayList<>();
 	public static long flags;
+
+	public static long nSDL_CreateWindow(long title, int width, int height, long flags) {
+		CALLS.add("create " + width + "x" + height);
+		return 90;
+	}
+
+	public static long SDL_CreateWindow(CharSequence title, int width, int height, long flags) {
+		return nSDL_CreateWindow(1, width, height, flags);
+	}
+
+	public static long SDL_CreateWindowWithProperties(int properties) {
+		CALLS.add("create with " + properties);
+		return 91;
+	}
 
 	public static PointerBuffer SDL_GetWindows() {
 		return new PointerBuffer();

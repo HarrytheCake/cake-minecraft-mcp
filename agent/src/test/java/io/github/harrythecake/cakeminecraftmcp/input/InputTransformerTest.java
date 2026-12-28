@@ -20,6 +20,11 @@ import java.util.Queue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Opcodes;
 
 class InputTransformerTest {
 	/** Loads one stand-in library through the transformer. Its classes can't see the agent's, as in the real game. */
@@ -39,7 +44,7 @@ class InputTransformerTest {
 				if (in == null) throw new ClassNotFoundException(name);
 				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 				for (int b; (b = in.read()) >= 0; ) bytes.write(b);
-				byte[] original = bytes.toByteArray();
+				byte[] original = without(removedField, bytes.toByteArray());
 				byte[] changed = new InputTransformer(hooks).transform(this, path, null, null, original);
 				byte[] used = changed == null ? original : changed;
 				return defineClass(name, used, 0, used.length);
@@ -61,13 +66,20 @@ class InputTransformerTest {
 	}
 
 	static final String GLFW = "org.lwjgl.glfw.GLFW";
+	static final String DISPLAY = "org.lwjgl.opengl.Display";
 	static final String MOUSE = "org.lwjgl.input.Mouse";
 	static final String SDL = "org.lwjgl.sdl.";
 
-	final Hooks hooks = new Hooks();
+	Hooks hooks = new Hooks(false, false);
 	final Library glfw = new Library("org.lwjgl.glfw.");
 	final Library lwjgl2 = new Library("org.lwjgl.input.", "org.lwjgl.opengl.");
 	final Library sdl = new Library("org.lwjgl.sdl.", "org.lwjgl.PointerBuffer");
+
+	/** Before anything is loaded. */
+	void options(boolean quietStart, boolean ignoreInput) {
+		hooks = new Hooks(quietStart, ignoreInput);
+		install();
+	}
 
 	@BeforeEach
 	void install() {
@@ -77,6 +89,21 @@ class InputTransformerTest {
 	@AfterEach
 	void remove() {
 		Hooks.installed = null;
+	}
+
+	/** To make an older library from a stand-in. */
+	String removedField;
+
+	static byte[] without(String field, byte[] type) {
+		if (field == null) return type;
+		ClassWriter out = new ClassWriter(0);
+		new ClassReader(type).accept(new ClassVisitor(Opcodes.ASM9, out) {
+			@Override
+			public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+				return name.equals(field) ? null : super.visitField(access, name, descriptor, signature, value);
+			}
+		}, 0);
+		return out.toByteArray();
 	}
 
 	Object callback(String type, List<String> seen) throws Exception {
@@ -237,6 +264,91 @@ class InputTransformerTest {
 		sdl.call(SDL + "SDLMouse", "SDL_SetWindowRelativeMouseMode", 90L, true);
 		sdl.call(SDL + "SDLMouse", "SDL_WarpMouseInWindow", 90L, 1f, 2f);
 		assertEquals("[relative true, warp 1.0 2.0]", sdl.get(SDL + "SDLMouse", "CALLS").toString());
+	}
+
+	@Test
+	void aQuietGlfwWindowStaysInTheBackground() throws Exception {
+		options(true, false);
+		assertEquals(7L, glfw.call(GLFW, "glfwCreateWindow", 854, 480, "title", 0L, 0L));
+		assertEquals("[hint 20001 0, hint 2000c 0, create 854x480]", glfw.get(GLFW, "CALLS").toString());
+	}
+
+	/** LWJGL 3.1.6, for Minecraft 1.13, answers an unknown hint with an error the game sees. */
+	@Test
+	void anOldGlfwGetsNoHintItDoesNotKnow() throws Exception {
+		options(true, false);
+		removedField = "GLFW_FOCUS_ON_SHOW";
+		glfw.call(GLFW, "glfwCreateWindow", 854, 480, "title", 0L, 0L);
+		assertEquals("[hint 20001 0, create 854x480]", glfw.get(GLFW, "CALLS").toString());
+	}
+
+	@Test
+	void aQuietSdlWindowStaysInTheBackground() throws Exception {
+		options(true, false);
+		assertEquals(90L, sdl.call(SDL + "SDLVideo", "SDL_CreateWindow", "title", 854, 480, 0L));
+		assertEquals(91L, sdl.call(SDL + "SDLVideo", "SDL_CreateWindowWithProperties", 3));
+		assertEquals("[SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0, create 854x480, SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0, create with 3]",
+				sdl.get(SDL + "SDLVideo", "CALLS").toString());
+	}
+
+	@Test
+	void aQuietLwjgl2WindowStaysInTheBackgroundUntilTheAuthorWantsIt() throws Exception {
+		options(true, false);
+		lwjgl2.call(DISPLAY, "create");
+		assertEquals("[create 1 2, show 5 4]", lwjgl2.get(DISPLAY, "CALLS").toString()); // 4: show without activating
+		lwjgl2.call(DISPLAY, "activate");
+		assertEquals("[create 1 2, show 5 4, foreground 5, focus]", lwjgl2.get(DISPLAY, "CALLS").toString());
+	}
+
+	/** Full screen needs a new window. If the author is playing, it has to be in front like the old one. */
+	@Test
+	void aNewLwjgl2WindowIsAsActiveAsTheOneBefore() throws Exception {
+		options(true, false);
+		lwjgl2.call(DISPLAY, "create");
+		((List<?>) lwjgl2.get(DISPLAY, "CALLS")).clear();
+		lwjgl2.call(DISPLAY, "setFullscreen", true);
+		assertEquals("[destroy, create 1 2, show 5 4]", lwjgl2.get(DISPLAY, "CALLS").toString());
+		lwjgl2.call(DISPLAY, "activate");
+		((List<?>) lwjgl2.get(DISPLAY, "CALLS")).clear();
+		lwjgl2.call(DISPLAY, "setFullscreen", false);
+		assertEquals("[destroy, create 1 2, show 5 10, foreground 5, focus]", lwjgl2.get(DISPLAY, "CALLS").toString());
+	}
+
+	/** Windows start as always without the option, and without the hook. */
+	@Test
+	void withoutQuietStartNothingChanges() throws Exception {
+		for (boolean hook : new boolean[] {true, false}) {
+			options(!hook, false);
+			if (!hook) remove();
+			Library glfw = new Library("org.lwjgl.glfw.");
+			glfw.call(GLFW, "glfwCreateWindow", 854, 480, "title", 0L, 0L);
+			assertEquals("[create 854x480]", glfw.get(GLFW, "CALLS").toString());
+			Library sdl = new Library("org.lwjgl.sdl.", "org.lwjgl.PointerBuffer");
+			sdl.call(SDL + "SDLVideo", "SDL_CreateWindow", "title", 854, 480, 0L);
+			sdl.call(SDL + "SDLVideo", "SDL_CreateWindowWithProperties", 3);
+			assertEquals("[create 854x480, create with 3]", sdl.get(SDL + "SDLVideo", "CALLS").toString());
+			Library lwjgl2 = new Library("org.lwjgl.input.", "org.lwjgl.opengl.");
+			lwjgl2.call(DISPLAY, "create");
+			lwjgl2.call(DISPLAY, "setFullscreen", true);
+			assertEquals("[create 1 2, show 5 10, foreground 5, focus, destroy, create 1 2, show 5 10, foreground 5, focus]",
+					lwjgl2.get(DISPLAY, "CALLS").toString());
+		}
+	}
+
+	/** The author closed the window: asking the library about it could end the whole game. */
+	@Test
+	void aClosedGlfwWindowGetsNoClick() throws Exception {
+		List<String> seen = new ArrayList<>();
+		glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, callback("GLFWCursorPosCallbackI", seen));
+		glfw.call(GLFW, "glfwSetMouseButtonCallback", 7L, callback("GLFWMouseButtonCallbackI", seen));
+		Clicker clicker = clicker(glfw);
+		clicker.windowSize();
+		glfw.call(GLFW, "glfwDestroyWindow", 3L); // another one
+		clicker.windowSize();
+		glfw.call(GLFW, "glfwDestroyWindow", 7L);
+		assertEquals("NO_WINDOW", assertThrows(BridgeError.class, clicker::windowSize).code());
+		assertEquals("NO_WINDOW", assertThrows(BridgeError.class, () -> clicker.click(1, 2, 0)).code());
+		assertTrue(seen.isEmpty());
 	}
 
 	@Test
