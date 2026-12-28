@@ -1,0 +1,107 @@
+package io.github.harrythecake.mcdevbridge;
+
+import io.github.harrythecake.mcdevbridge.core.BridgeServer;
+import io.github.harrythecake.mcdevbridge.core.Session;
+import io.github.harrythecake.mcdevbridge.game.Game;
+import io.github.harrythecake.mcdevbridge.game.Names;
+import java.io.IOException;
+import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
+import java.lang.management.RuntimeMXBean;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Java starts this before the game: -javaagent:&lt;jar&gt;=&lt;session folder&gt;. It must never stop the game from starting. */
+public final class Agent {
+	private Agent() {}
+
+	public static void premain(String folder, Instrumentation java) {
+		try {
+			Session session = Session.read(Paths.get(folder == null ? "" : folder));
+			Names names = Names.load(session.mcVersion, session.names);
+			daemon("mc-dev-bridge start", () -> connect(session, names, java));
+		} catch (Throwable t) {
+			log("not active: " + t.getMessage());
+		}
+	}
+
+	static void log(String line) {
+		System.err.println("[mc-dev-bridge] " + line);
+	}
+
+	private interface Work {
+		void run() throws Exception;
+	}
+
+	private static void daemon(String name, Work work) {
+		Thread t = new Thread(() -> {
+			try {
+				work.run();
+			} catch (Throwable e) {
+				log("stopped: " + e);
+			}
+		}, name);
+		t.setDaemon(true);
+		t.start();
+	}
+
+	private static void connect(Session session, Names names, Instrumentation java) throws IOException, InterruptedException {
+		Game game = new Game(names, waitForClient(names, java));
+		int port = new BridgeServer(session.token, operations(game)).start();
+
+		RuntimeMXBean jvm = ManagementFactory.getRuntimeMXBean(); // Java 8 has no ProcessHandle
+		Map<String, Object> info = new LinkedHashMap<>();
+		info.put("protocol", Session.PROTOCOL);
+		info.put("game_id", session.gameId);
+		info.put("port", port);
+		info.put("pid", Long.valueOf(jvm.getName().split("@")[0]));
+		info.put("started_ms", jvm.getStartTime());
+		info.put("java", System.getProperty("java.version"));
+		info.put("mc_version", session.mcVersion);
+		session.writeGame(info);
+		log("active for " + session.gameId);
+	}
+
+	private static Map<String, BridgeServer.Operation> operations(Game game) {
+		Map<String, BridgeServer.Operation> operations = new HashMap<>();
+		operations.put("status", args -> game.status());
+		operations.put("stop", args -> {
+			game.status(); // a frozen game must report an error here, not a false "ok"
+			daemon("mc-dev-bridge stop", () -> {
+				Thread.sleep(200); // let the reply go out first
+				game.stop();
+			});
+			return Collections.emptyMap();
+		});
+		return operations;
+	}
+
+	private static Object waitForClient(Names names, Instrumentation java) throws InterruptedException {
+		String name = names.get("client.class");
+		while (true) {
+			Thread.sleep(250);
+			if (!isRunning(name)) continue;
+			for (Class<?> type : java.getAllLoadedClasses()) {
+				if (!type.getName().equals(name)) continue;
+				Object client = Names.step(type, null, names.get("client.instance"));
+				if (client != null) return client;
+			}
+		}
+	}
+
+	/**
+	 * True once a thread runs code of this class. Until then the class may be loaded but not initialised, and asking it
+	 * for its instance would initialise Minecraft on our thread.
+	 */
+	private static boolean isRunning(String className) {
+		for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+			for (StackTraceElement frame : stack) {
+				if (frame.getClassName().equals(className) && !frame.getMethodName().equals("<clinit>")) return true;
+			}
+		}
+		return false;
+	}
+}

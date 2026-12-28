@@ -1,0 +1,97 @@
+package io.github.harrythecake.mcdevbridge;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.harrythecake.mcdevbridge.core.Json;
+import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Starts a second Java with the real agent jar and a stand-in game. */
+class AgentTest {
+	static final String TOKEN = String.join("", Collections.nCopies(32, "a7"));
+
+	@TempDir
+	Path dir;
+	Process process;
+
+	void launch(Path session, String... args) throws Exception {
+		// only the test classes: the agent has to bring everything else itself
+		String classes = new File(net.minecraft.client.Minecraft.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getPath();
+		java.util.ArrayList<String> cmd = new java.util.ArrayList<>(java.util.Arrays.asList(
+				System.getProperty("java.home") + "/bin/java", "-javaagent:" + System.getProperty("agent.jar") + "=" + session,
+				"-cp", classes, "net.minecraft.client.FakeMain"));
+		cmd.addAll(java.util.Arrays.asList(args));
+		process = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(dir.resolve("out.txt").toFile()).start();
+	}
+
+	@AfterEach
+	void end() {
+		process.destroyForcibly();
+	}
+
+	List<String> output() throws Exception {
+		return Files.readAllLines(dir.resolve("out.txt"));
+	}
+
+	@SuppressWarnings("unchecked")
+	static Map<String, Object> call(int port, String op) throws Exception {
+		HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/v1/" + op).openConnection();
+		c.setRequestMethod("POST");
+		c.setRequestProperty("Authorization", "Bearer " + TOKEN);
+		c.setDoOutput(true);
+		c.getOutputStream().write("{}".getBytes(StandardCharsets.UTF_8));
+		try (InputStream in = c.getInputStream()) {
+			byte[] buf = new byte[65536];
+			int n = 0;
+			for (int r; (r = in.read(buf, n, buf.length - n)) > 0; ) n += r;
+			return (Map<String, Object>) Json.parse(new String(buf, 0, n, StandardCharsets.UTF_8));
+		}
+	}
+
+	@Test
+	void reportsAndStops() throws Exception {
+		Files.write(dir.resolve("session.json"), ("{\"protocol\":1,\"game_id\":\"a-1\",\"token\":\"" + TOKEN
+				+ "\",\"mc_version\":\"1.20.4\",\"names\":\"mojang\"}").getBytes(StandardCharsets.UTF_8));
+		launch(dir);
+		Path file = dir.resolve("game.json");
+		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
+		Map<?, ?> game = (Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+		assertEquals("a-1", game.get("game_id"));
+		assertEquals("1.20.4", game.get("mc_version"));
+		assertEquals(1.0, game.get("protocol"));
+		assertTrue(((Double) game.get("pid")) > 0);
+		assertTrue(Math.abs(System.currentTimeMillis() - (Double) game.get("started_ms")) < 30_000);
+		int port = ((Double) game.get("port")).intValue();
+
+		assertEquals("{state=title, screen=TitleScreen, singleplayer=false}", call(port, "status").get("result").toString());
+		assertEquals(true, call(port, "stop").get("ok"));
+		assertTrue(process.waitFor(5, TimeUnit.SECONDS));
+		assertEquals(0, process.exitValue());
+		assertTrue(output().contains("init by main"), "the agent initialised the game: " + output());
+		assertFalse(output().toString().contains(TOKEN));
+	}
+
+	@Test
+	void withoutASessionTheGameRunsNormally() throws Exception {
+		launch(dir.resolve("missing"), "end");
+		assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+		assertEquals(0, process.exitValue());
+		assertTrue(output().contains("game over"));
+		assertEquals(1, output().stream().filter(l -> l.startsWith("[mc-dev-bridge]")).count(), output().toString());
+		assertFalse(Files.exists(dir.resolve("game.json")));
+	}
+}

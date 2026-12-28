@@ -37,17 +37,27 @@ tasks.named('shadowJar') {
 	}
 }
 
-// -PtestJava=8 runs the tests on another Java version
-def testJava = (findProperty('testJava') ?: '21').toString().toInteger()
-tasks.named('test') {
-	useJUnitPlatform()
-	javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(testJava) }
-	dependsOn 'shadowJar'
-	systemProperty 'agent.jar', tasks.named('shadowJar').get().archiveFile.get().asFile.path
-	systemProperty 'protocol.dir', rootProject.file('protocol').path
-	testLogging { events 'failed'; exceptionFormat = 'full' }
-	outputs.upToDateWhen { false }
-	afterSuite { desc, result ->
-		if (!desc.parent) println "Java ${testJava}: ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"
+// test runs on Java 21; testJava8, testJava17 and testJava25 run the same tests on the others; testAll runs all four
+def agentJar = tasks.named('shadowJar').flatMap { it.archiveFile }
+def protocolDir = rootProject.file('protocol').path
+def setUp = { Test t, int version ->
+	t.useJUnitPlatform()
+	t.javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(version) }
+	t.dependsOn 'shadowJar'
+	t.systemProperty 'protocol.dir', protocolDir
+	t.jvmArgumentProviders.add({ ["-Dagent.jar=${agentJar.get().asFile.path}".toString()] } as CommandLineArgumentProvider)
+	t.testLogging { events 'failed'; exceptionFormat = 'full' }
+	t.outputs.upToDateWhen { false }
+	t.afterSuite { desc, result ->
+		if (!desc.parent) println "Java ${version}: ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"
 	}
 }
+tasks.named('test') { setUp(it, 21) }
+def others = [8, 17, 25].collect { version ->
+	tasks.register("testJava${version}", Test) {
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		setUp(it, version)
+	}
+}
+tasks.register('testAll') { dependsOn 'test', others }
