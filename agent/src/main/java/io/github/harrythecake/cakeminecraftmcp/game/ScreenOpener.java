@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
 
 /** Opens a screen by key mapping or class, or closes one, and waits until another screen shows. */
 final class ScreenOpener {
@@ -49,14 +50,15 @@ final class ScreenOpener {
 
 		Object[] start = new Object[2]; // the screen before, and the key mapping that was pressed
 		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("before", game.act(() -> {
+		Callable<Map<String, Object>> work = () -> {
 			Map<String, Object> before = game.statusNow();
 			start[0] = game.screen();
 			if (key != null) start[1] = press(key);
 			else if (type != null) show(type);
 			else close();
 			return before;
-		}));
+		};
+		result.put("before", close ? game.act(work) : game.change(work)); // closing is the way out of a screen that is refused
 		result.put("after", await(start[0], start[1]));
 		screens.changed();
 		return result;

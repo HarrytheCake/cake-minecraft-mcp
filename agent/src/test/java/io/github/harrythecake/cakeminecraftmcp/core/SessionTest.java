@@ -50,6 +50,8 @@ class SessionTest {
 		}
 		assertTrue(withOptions(",\"options\":{\"quiet_start\":true}").quietStart);
 		assertFalse(withOptions(",\"options\":{\"quiet_start\":true}").ignoreInput);
+		assertFalse(withOptions("").allowOtherWorlds);
+		assertTrue(withOptions(",\"options\":{\"allow_other_worlds\":true}").allowOtherWorlds);
 		assertTrue(withOptions(",\"options\":{\"ignore_input\":true}").ignoreInput);
 		// an option we'd misread must not look as if it worked
 		for (String wrong : new String[] {",\"options\":true", ",\"options\":{\"ignore_input\":\"true\"}"}) {

@@ -187,6 +187,7 @@ allowed_jvm_args = ["-Dcakeprobe."]
 start_timeout_s = 900
 quiet_start = true     # new windows open behind the author's and don't take the focus
 ignore_input = false   # true: only the bridge's clicks count, not the real mouse and keyboard
+allow_other_worlds = false  # true: commands and clicks also work in the author's own worlds
 ```
 
 An agent can only start commands from a profile. It can't pass its own command.
@@ -253,7 +254,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, so an agent could click its way onto a server; from then on it can only look at the status and stop the game.
-- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands and clicks aren't limited to the copy: they work in any singleplayer world that is open.
+- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 

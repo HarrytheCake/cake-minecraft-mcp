@@ -113,7 +113,7 @@ def test_start_status_and_stop(setup):
         assert game == {'game': 'fake-1', 'profile': 'fake', 'minecraft': '1.20.4', 'loader': 'fabric', 'state': 'title',
                         'screen': 'TitleScreen', 'singleplayer': False, 'multiplayer': False, 'tick': None,
                         'support': 'supported', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
-                        'options': {'quiet_start': True, 'ignore_input': False}}
+                        'options': {'quiet_start': True, 'ignore_input': False, 'allow_other_worlds': False}}
         assert seen and all(message.startswith(('fake-1: ', 'Preparing')) for _, message in seen)
         assert [n for n, _ in seen] == sorted({n for n, _ in seen})
         status = await ok(client, 'mc_status')
@@ -135,10 +135,10 @@ def test_ignore_input_goes_to_the_agent(setup):
     setup.profile('two', more='ignore_input = true')
 
     async def work(client):
-        assert (await ok(client, 'mc_start', profile='one', ignore_input=True))['options'] == {'quiet_start': False, 'ignore_input': True}
-        assert (await ok(client, 'mc_start', profile='two'))['options'] == {'quiet_start': True, 'ignore_input': True}
+        assert (await ok(client, 'mc_start', profile='one', ignore_input=True))['options'] == {'quiet_start': False, 'ignore_input': True, 'allow_other_worlds': False}
+        assert (await ok(client, 'mc_start', profile='two'))['options'] == {'quiet_start': True, 'ignore_input': True, 'allow_other_worlds': False}
     setup.run(work)
-    assert json.loads((setup.session('one-1') / 'session.json').read_text())['options'] == {'quiet_start': False, 'ignore_input': True}
+    assert json.loads((setup.session('one-1') / 'session.json').read_text())['options'] == {'quiet_start': False, 'ignore_input': True, 'allow_other_worlds': False}
 
 
 def test_only_profile_names_work(setup):

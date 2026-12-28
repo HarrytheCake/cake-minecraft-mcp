@@ -64,7 +64,7 @@ public final class ClickOperations {
 
 		Map<String, Object> clicked = new LinkedHashMap<>();
 		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("before", game.act(() -> {
+		result.put("before", game.change(() -> {
 			int[] size = clicker.windowSize();
 			if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
 			game.refuseWhileLoading();

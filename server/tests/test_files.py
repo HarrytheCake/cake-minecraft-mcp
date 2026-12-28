@@ -124,8 +124,9 @@ def test_bad_profiles(tmp_path, change, word):
 
 
 @pytest.mark.parametrize('entries, options', [
-    ('', {'quiet_start': True, 'ignore_input': False}),
-    ('quiet_start = false\nignore_input = true\n', {'quiet_start': False, 'ignore_input': True}),
+    ('', {'quiet_start': True, 'ignore_input': False, 'allow_other_worlds': False}),
+    ('quiet_start = false\nignore_input = true\nallow_other_worlds = true\n',
+     {'quiet_start': False, 'ignore_input': True, 'allow_other_worlds': True}),
 ])
 def test_the_agent_learns_the_options(tmp_path, entries, options):
     file = tmp_path / 'my-mod.toml'

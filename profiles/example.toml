@@ -9,9 +9,10 @@ names = "mojang"                         # the names your project uses: mojang, 
 gradle_java = "C:/Program Files/Java/jdk-21"  # runs Gradle; the build picks the game's Java itself
 run_dir = "run"                          # the dev client's game folder, inside the project
 
-# Optional. The first three are shown with their defaults; the other two are off when left out
+# Optional. The first four are shown with their defaults; the other two are off when left out
 start_timeout_s = 900                    # from Gradle's start to the first screen; a first start downloads a lot
 quiet_start = true                       # new game windows don't come to the front
+allow_other_worlds = false               # true: commands and clicks also work in your own worlds of this run folder
 ignore_input = false                     # true: the game ignores your real mouse and keyboard, only the bridge's clicks count
 world = "C:/path/to/template-world"      # open_world copies it to saves/cake-minecraft-mcp; it never changes itself
 allowed_jvm_args = ["-Dmymod."]          # an agent may only add JVM arguments that begin like one of these

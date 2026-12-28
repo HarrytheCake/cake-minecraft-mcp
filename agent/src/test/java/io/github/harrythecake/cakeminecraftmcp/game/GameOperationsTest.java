@@ -93,6 +93,21 @@ class GameOperationsTest {
 		assertEquals("[time set day @main, time set night @main, /wand @main]", client.player.connection.commands.toString());
 	}
 
+	/** The author's own worlds are none of an agent's business. */
+	@Test
+	void inAnotherWorldOnlyLookingAndClosingWork() throws Exception {
+		enterWorld();
+		client.worldFolder = "My World";
+		assertEquals("OTHER_WORLD", code("command", "command", "time set day"));
+		assertEquals("OTHER_WORLD", code("open_screen", "key", "key.inventory"));
+		assertEquals("OTHER_WORLD", code("open_screen", "class", "net.minecraft.client.Minecraft$OptionsScreen"));
+		assertTrue(client.player.connection.commands.isEmpty());
+		assertNull(run("screen").get("screen"));
+		show(new Minecraft.OptionsScreen());
+		assertEquals("OptionsScreen", run("screen").get("screen"));
+		assertNull(at(run("open_screen", "close", true), "after"));
+	}
+
 	/** The game's own server ends the connection for some of these. */
 	@Test
 	void aCommandNobodyCouldTypeIsRefused() {

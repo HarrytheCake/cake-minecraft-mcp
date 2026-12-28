@@ -21,10 +21,16 @@ class Profile:
     start_timeout_s: int = 900
     quiet_start: bool = True
     ignore_input: bool = False
+    allow_other_worlds: bool = False  # by the profile alone: an agent must not lift this limit
     world: Path | None = None
     allowed_jvm_args: tuple[str, ...] = ()
     probe_click: tuple[int, int] = (0, 0)
     probe_screen: str = ''
+
+    @property
+    def options(self) -> dict[str, bool]:
+        """What the agent in the game has to know."""
+        return {name: getattr(self, name) for name in ('quiet_start', 'ignore_input', 'allow_other_worlds')}
 
     @staticmethod
     def load(path: Path) -> 'Profile':

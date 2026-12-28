@@ -21,6 +21,8 @@ public class Minecraft implements Executor {
 	public ClientLevel level;
 	/** 1.12.2 */
 	public Object world;
+	/** 1.12.2 */
+	public Screen currentScreen;
 	public LocalPlayer player;
 	public final Options options = new Options();
 	private final Window window = new Window();
@@ -151,6 +153,39 @@ public class Minecraft implements Executor {
 
 	public boolean hasSingleplayerServer() {
 		return singleplayer;
+	}
+
+	/** The folder of the open world. */
+	public String worldFolder = "cake-minecraft-mcp";
+
+	public static class LevelAccess {
+		private final String id;
+
+		LevelAccess(String id) {
+			this.id = id;
+		}
+
+		public String getLevelId() {
+			return id;
+		}
+	}
+
+	public class Server {
+		protected final LevelAccess storageSource = new LevelAccess(worldFolder);
+
+		/** 1.12.2 */
+		public String getFolderName() {
+			return worldFolder;
+		}
+	}
+
+	public Server getSingleplayerServer() {
+		return singleplayer ? new Server() : null;
+	}
+
+	/** 1.12.2 */
+	public Server getIntegratedServer() {
+		return getSingleplayerServer();
 	}
 
 	/** 1.12.2 */

@@ -19,23 +19,36 @@ import java.util.concurrent.TimeoutException;
 public final class Game {
 	private static final long LIMIT_MS = 10_000;
 	private static final long REPEAT_MS = 250;
+	/** The folder of the bridge's copy of a world, the same as in the server's worldcopy.py. */
+	private static final String OUR_WORLD = "cake-minecraft-mcp";
 
 	private final Names names;
 	private final Object client;
 	private final Method run;
 	private final long limitMs;
+	private final boolean allowOtherWorlds;
 	private final Map<String, Runnable> needs = new LinkedHashMap<>();
 	/** Operation → why it can't work on this version. Main thread only; null until the first question. */
 	private Map<String, String> missing;
 
 	public Game(Names names, Object client) {
-		this(names, client, LIMIT_MS);
+		this(names, client, false);
+	}
+
+	/** The author's own worlds are changed only if they allow it. */
+	public Game(Names names, Object client, boolean allowOtherWorlds) {
+		this(names, client, LIMIT_MS, allowOtherWorlds);
 	}
 
 	public Game(Names names, Object client, long limitMs) {
+		this(names, client, limitMs, false);
+	}
+
+	private Game(Names names, Object client, long limitMs, boolean allowOtherWorlds) {
 		this.names = names;
 		this.client = client;
 		this.limitMs = limitMs;
+		this.allowOtherWorlds = allowOtherWorlds;
 		this.run = findRun(client.getClass(), names.get("client.run"));
 	}
 
@@ -111,6 +124,32 @@ public final class Game {
 			if (multiplayer) throw new BridgeError("MULTIPLAYER_REFUSED", "The game is on a multiplayer server. The bridge only acts in singleplayer.");
 			return work.call();
 		}, limitMs);
+	}
+
+	/** Like {@link #act}, for work that can change a world: only the bridge's copy, unless the author allows others. */
+	public <T> T change(Callable<T> work) {
+		return act(() -> {
+			if (!allowOtherWorlds) refuseOtherWorlds();
+			return work.call();
+		});
+	}
+
+	private void refuseOtherWorlds() {
+		String why;
+		try {
+			if (shows("client.world_screens")) {
+				why = "This screen can change or delete the author's worlds. mc_open_screen with close leaves it.";
+			} else if (names.follow(client, "client.level") == null && !(Boolean) names.follow(client, "client.singleplayer")) {
+				return;
+			} else if (OUR_WORLD.equals(names.follow(client, "client.world_folder"))) {
+				return;
+			} else {
+				why = "The open world isn't the bridge's copy, so it isn't changed. Start the game with open_world.";
+			}
+		} catch (RuntimeException e) { // a missing name, or something a mod broke
+			why = "The bridge can't tell which world is open, so it changes nothing.";
+		}
+		throw new BridgeError("OTHER_WORLD", why + " Only the author can allow other worlds, with allow_other_worlds = true in the profile.");
 	}
 
 	/** Runs the work after everything the main thread already has to do. Doesn't wait, and is never cancelled. */

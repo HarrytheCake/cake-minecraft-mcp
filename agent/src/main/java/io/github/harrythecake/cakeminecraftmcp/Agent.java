@@ -92,7 +92,7 @@ public final class Agent {
 	}
 
 	private static void connect(Session session, Names names, Hooks hooks, Instrumentation java) throws IOException, InterruptedException {
-		Game game = new Game(names, waitForClient(names, java));
+		Game game = new Game(names, waitForClient(names, java), session.allowOtherWorlds);
 		int port = new BridgeServer(session.token, operations(game, session.gameId, hooks)).start();
 
 		Map<String, Object> info = process();

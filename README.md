@@ -70,7 +70,7 @@ Give two profiles to test two games at once.
 - In the run folder it changes five entries of `options.txt` and keeps a copy of your first one as `options.txt.before-bridge`.
 - **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused.
 - Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it.
-- **It can change a world that is open.** Commands and clicks work in any singleplayer world of the dev client's run folder, so keep worlds you care about out of it or back them up.
+- **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. An agent can't set it.
 - A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.

@@ -212,6 +212,17 @@ class ClickOperationsTest {
 		assertEquals(0, clicker.clicks);
 	}
 
+	@Test
+	void nothingIsClickedInAnotherWorld() {
+		client.level = new ClientLevel();
+		client.singleplayer = true;
+		client.worldFolder = "My World";
+		show(new Minecraft.TitleScreen());
+		assertEquals("OTHER_WORLD", code("x", 1.0, "y", 1.0));
+		assertEquals("OTHER_WORLD", code("text", "Options..."));
+		assertEquals(0, clicker.clicks);
+	}
+
 	/** The world is closed inside the click, and the game then forgets its tasks. */
 	@Test
 	void saveAndQuitIsNoFailure() throws Exception {

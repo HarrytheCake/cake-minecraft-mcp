@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -126,6 +127,61 @@ class GameTest {
 		assertFalse(ran[0]);
 		client.singleplayer = true;
 		assertEquals("done", game.act(() -> "done"));
+	}
+
+	String changing(Game game) {
+		boolean[] ran = {false};
+		try {
+			game.change(() -> ran[0] = true);
+			assertTrue(ran[0]);
+			return "ok";
+		} catch (BridgeError e) {
+			assertFalse(ran[0]);
+			return e.code();
+		}
+	}
+
+	@Test
+	void onlyTheCopiedWorldIsChanged() {
+		assertEquals("ok", changing(game)); // the menus
+		client.level = new ClientLevel();
+		assertEquals("MULTIPLAYER_REFUSED", changing(game));
+		client.singleplayer = true;
+		assertEquals("ok", changing(game));
+		client.worldFolder = "My World";
+		assertEquals("OTHER_WORLD", changing(game));
+		assertEquals("done", game.act(() -> "done")); // looking is fine
+		client.level = null; // still loading or being saved
+		assertEquals("OTHER_WORLD", changing(game));
+		assertEquals("ok", changing(new Game(NamesTest.changed("a", "b"), client, true)));
+	}
+
+	@Test
+	void aWorldNobodyKnowsIsNotChanged() {
+		client.level = new ClientLevel();
+		client.singleplayer = true;
+		assertEquals("OTHER_WORLD", changing(with("client.world_folder", null)));
+		assertEquals("OTHER_WORLD", changing(with("client.world_folder", "gone()")));
+	}
+
+	@Test
+	void theListOfWorldsIsNotClicked() {
+		client.screen = new SelectWorldScreen() {}; // it has a Delete button
+		assertEquals("OTHER_WORLD", changing(game));
+		assertEquals("ok", changing(new Game(NamesTest.changed("a", "b"), client, true)));
+	}
+
+	@Test
+	void everyVersionKnowsTheOpenWorld() {
+		client.singleplayer = true;
+		client.level = new ClientLevel();
+		client.world = client.level;
+		for (String version : new String[] {"1.12.2", "1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
+			Names names = Names.load(version, version.equals("1.12.2") ? "mcp" : "mojang");
+			assertTrue(names.has("client.world_screens"), version);
+			client.worldFolder = "cake-minecraft-mcp";
+			assertEquals("cake-minecraft-mcp", names.follow(client, "client.world_folder"), version);
+		}
 	}
 
 	@Test

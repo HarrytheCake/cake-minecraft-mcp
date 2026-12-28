@@ -62,7 +62,7 @@ public final class GameOperations {
 			throw Args.bad("The command has a line break or another character the chat screen doesn't take.");
 		}
 		String line = command;
-		game.act(() -> {
+		game.change(() -> {
 			Object connection = game.names().follow(game.client(), "client.connection");
 			if (connection == null || game.names().follow(game.client(), "client.level") == null) {
 				throw new BridgeError("NOT_IN_WORLD", "Commands need a world. Open one first.");

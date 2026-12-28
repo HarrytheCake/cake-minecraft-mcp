@@ -20,6 +20,8 @@ public final class Session {
 	public final boolean quietStart;
 	/** The game ignores the real mouse and keyboard. */
 	public final boolean ignoreInput;
+	/** Commands and clicks work in every singleplayer world, not only in the bridge's copy. */
+	public final boolean allowOtherWorlds;
 
 	private Session(Path folder, Map<?, ?> data) throws IOException {
 		this.folder = folder;
@@ -33,6 +35,7 @@ public final class Session {
 		names = text(data, "names");
 		quietStart = option(data, "quiet_start");
 		ignoreInput = option(data, "ignore_input");
+		allowOtherWorlds = option(data, "allow_other_worlds");
 		if (!token.matches("[0-9a-f]{64}")) throw new IOException("session.json has no valid token");
 	}
 

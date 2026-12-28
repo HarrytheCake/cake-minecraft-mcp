@@ -59,6 +59,6 @@ Not changed:
 - An agent can click its way through the multiplayer menu onto a server. After that, only status and stop work.
 - Chat lines from a server stay in the log. After leaving the server they can be read.
 - The copied world is replaced at each start with `open_world`, also if somebody built in it.
-- **Actions aren't limited to the copy.** If the game has one of your own worlds of that run folder open, commands and clicks work there too, and the world list has a Delete button.
+- **Your own worlds are left alone,** added after the review: commands, keys and clicks are refused with `OTHER_WORLD` in every world but the copy, and in the list of worlds. `allow_other_worlds = true` in the profile lifts that; an agent can't.
 - No tool types into text boxes yet, and none opens the pause menu.
 - On the other four versions, commands and screens are `not_available`. `open_world` isn't tested there.
