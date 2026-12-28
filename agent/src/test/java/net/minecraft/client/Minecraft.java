@@ -153,6 +153,20 @@ public class Minecraft implements Executor {
 		throw new IllegalStateException("wrong overload");
 	}
 
+	/** For tests: runs the game on a thread of its own until that is interrupted. */
+	public Thread start() {
+		Thread main = new Thread(() -> {
+			try {
+				run();
+			} catch (InterruptedException e) {
+				// test is over
+			}
+		}, "main");
+		main.setDaemon(true);
+		main.start();
+		return main;
+	}
+
 	public void run() throws InterruptedException {
 		while (running) {
 			Runnable task = tasks.poll(20, TimeUnit.MILLISECONDS);

@@ -27,7 +27,7 @@ public class InventoryScreen extends AbstractContainerScreen<InventoryScreen.Men
 		super(new Menu(), "Crafting");
 	}
 
-	public Menu menu() {
+	public AbstractContainerMenu menu() {
 		return menu;
 	}
 

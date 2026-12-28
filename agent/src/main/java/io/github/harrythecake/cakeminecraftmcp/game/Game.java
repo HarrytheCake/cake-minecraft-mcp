@@ -160,6 +160,23 @@ public final class Game {
 		});
 	}
 
+	/** The current screen, or null. Main thread only. */
+	Object screen() {
+		return names.follow(client, "client.screen");
+	}
+
+	/** Width and height in GUI coordinates. Main thread only. */
+	public int[] guiSize() {
+		return new int[] {(Integer) names.follow(client, "client.gui_width"), (Integer) names.follow(client, "client.gui_height")};
+	}
+
+	/** While the game loads its resources, it ignores clicks and keys. Main thread only. */
+	void refuseWhileLoading() {
+		if (names.has("client.overlay") && names.follow(client, "client.overlay") != null) {
+			throw new BridgeError("GAME_LOADING", "The game is loading and ignores clicks and keys. Try again when status no longer says starting.");
+		}
+	}
+
 	/** False without a world. Null if the bridge can't tell. Main thread only. */
 	private Boolean multiplayer() {
 		try {
