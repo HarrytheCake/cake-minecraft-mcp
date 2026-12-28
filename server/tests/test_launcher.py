@@ -631,8 +631,9 @@ def test_a_game_left_over_from_a_killed_server(setup):
     server = subprocess.Popen([sys.executable, '-c', SERVER, str(setup.root), str(profile.project)],
                               cwd=Path(__file__).parent, stdout=subprocess.PIPE, text=True)
     assert server.stdout.readline() == 'started\n'
+    owner = json.loads(next((setup.root / 'home/locks').iterdir()).read_text())
     server.kill()
-    server.wait()
+    wait_until(lambda: process_started_ms(owner['pid']) != owner['started_ms'])  # python.exe of a venv only starts the real one
     game = json.loads(next((setup.root / 'home/sessions').glob('*/game.json')).read_text())
     options = profile.run_dir / 'options.txt'
     options.write_text('changed by the running game\n')
