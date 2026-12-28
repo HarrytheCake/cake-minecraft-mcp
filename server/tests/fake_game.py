@@ -9,7 +9,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from cake_minecraft_mcp.process import process_started_ms
+from cake_minecraft_mcp.system import process_started_ms
 
 mode = os.environ.get('FAKE_MODE', '')
 folder = Path(os.environ['CAKE_MINECRAFT_MCP_SESSION'])

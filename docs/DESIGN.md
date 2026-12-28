@@ -255,6 +255,22 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 
+## macOS and Linux
+
+Windows comes first. macOS and Linux are planned for later, so the code leaves room for them:
+
+- **Agent:** one jar for every system. It has no Windows-only code.
+- **Launcher:** everything that depends on the system sits in `server/src/cake_minecraft_mcp/system/`. A new system needs one new module there, with the functions listed in its `__init__.py`. Until then the launcher stops with `SYSTEM_NOT_SUPPORTED`.
+
+To check when we port:
+
+| System | Question |
+|---|---|
+| macOS | On high-resolution screens a picture has more pixels than the window. Clicks use window units, so the probe's size check has to allow a scale |
+| macOS | GLFW needs `-XstartOnFirstThread`. The project's own run task should set it already |
+| Linux | Do clicks and window sizes behave the same on X11 and Wayland? |
+| Linux | Without a screen, for example on a build server, the game needs a virtual one such as Xvfb |
+
 ## Code layout
 
 ```

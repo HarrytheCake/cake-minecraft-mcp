@@ -2,18 +2,18 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 import time
 from pathlib import Path
 
 from . import client
 from .client import BridgeError
-from .process import end_own_tree, end_process, free_memory, is_same_process, process_started_ms
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
 from .slots import Slots
+from .system import (POPEN_OPTIONS, command_line, end_own_tree, end_process, free_memory, is_same_process,
+                     process_started_ms)
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
@@ -147,7 +147,7 @@ class Launcher:
             log = (folder / 'gradle.log').open('wb')
             build = subprocess.Popen(command, cwd=profile.project, env=self._environment(profile, folder),
                                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                     creationflags=subprocess.CREATE_NO_WINDOW)
+                                     **POPEN_OPTIONS)
         except BaseException:
             if log:
                 log.close()
@@ -179,14 +179,10 @@ class Launcher:
     def _command(profile: Profile) -> list[str] | str:
         program = profile.project / profile.gradle[0]
         first = str(program) if program.is_file() else profile.gradle[0]
-        command = [first, *profile.gradle[1:], '-I', str(INIT_SCRIPT), profile.task]
-        if not first.lower().endswith(('.bat', '.cmd')):
-            return command
-        # cmd.exe runs these. Without quotes, characters such as ( & ^ in a path would mean something to it
-        line = ' '.join(f'"{part}"' for part in command)
-        if '"' in ''.join(command) or re.search('%[^%]+%', line):
-            raise BridgeError('BAD_PROFILE', f'{profile.name}: the project path and gradle can\'t contain " or two %.')
-        return line
+        try:
+            return command_line([first, *profile.gradle[1:], '-I', str(INIT_SCRIPT), profile.task])
+        except ValueError as e:
+            raise BridgeError('BAD_PROFILE', f'{profile.name}: {e}.') from None
 
     def _environment(self, profile: Profile, folder: Path) -> dict[str, str]:
         return dict(os.environ) | {

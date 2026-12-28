@@ -10,7 +10,7 @@ import pytest
 
 from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.launcher import Launcher
-from cake_minecraft_mcp.process import end_process, process_started_ms
+from cake_minecraft_mcp.system import end_process, process_started_ms
 from cake_minecraft_mcp.profile import Profile
 
 FAKE = Path(__file__).with_name('fake_game.py')
@@ -178,7 +178,7 @@ def test_too_little_memory(setup, monkeypatch):
 
 
 def test_free_memory_is_plausible():
-    from cake_minecraft_mcp.process import free_memory
+    from cake_minecraft_mcp.system import free_memory
     assert 100 << 20 < free_memory() < 4 << 40
 
 

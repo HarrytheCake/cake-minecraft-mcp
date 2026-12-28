@@ -1,5 +1,6 @@
-"""Looks at and ends single Windows processes. A process ID alone is never enough: Windows reuses them."""
+"""Windows. A process ID alone never identifies a process: Windows reuses them."""
 import ctypes
+import re
 import subprocess
 from ctypes import wintypes
 
@@ -7,6 +8,8 @@ QUERY, TERMINATE, SYNCHRONIZE = 0x1000, 0x0001, 0x100000
 STILL_RUNNING = 0x102
 EPOCH_1601_MS = 11_644_473_600_000
 SAME_START_MS = 5_000  # Java reports its own start slightly later than Windows does
+
+POPEN_OPTIONS = {'creationflags': subprocess.CREATE_NO_WINDOW}
 
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -76,3 +79,13 @@ def free_memory() -> int:
     if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         raise ctypes.WinError()
     return status.free
+
+
+def command_line(command: list[str]) -> list[str] | str:
+    if not command[0].lower().endswith(('.bat', '.cmd')):
+        return command
+    # cmd.exe runs these. Without quotes, characters such as ( & ^ in a path would mean something to it
+    line = ' '.join(f'"{part}"' for part in command)
+    if '"' in ''.join(command) or re.search('%[^%]+%', line):
+        raise ValueError('the project path and gradle can\'t contain " or two %')
+    return line

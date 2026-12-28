@@ -2,7 +2,7 @@
 
 Lets a coding agent start, look at, click in and stop a Minecraft **dev client** while you work on a mod.
 
-**Early test, Windows only.** So far there's a Java agent, a launcher and a test program. The MCP server that a coding agent talks to comes next. See the [design](docs/DESIGN.md) and the [results of step 1](docs/results/step-1.md).
+**Early test, Windows only for now.** macOS and Linux are [planned](docs/DESIGN.md#macos-and-linux). So far there's a Java agent, a launcher and a test program. The MCP server that a coding agent talks to comes next. See the [design](docs/DESIGN.md) and the [results of step 1](docs/results/step-1.md).
 
 ## What works
 
