@@ -1,0 +1,56 @@
+package io.github.harrythecake.mcdevbridge.core;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Map;
+
+/** The private folder shared with the server that started this game. */
+public final class Session {
+	public static final int PROTOCOL = 1;
+
+	public final Path folder;
+	public final String gameId;
+	public final String token;
+	public final String mcVersion;
+	public final String names;
+
+	private Session(Path folder, Map<?, ?> data) throws IOException {
+		this.folder = folder;
+		if (!Double.valueOf(PROTOCOL).equals(data.get("protocol"))) {
+			throw new IOException("session.json has protocol " + data.get("protocol") + ", this agent speaks " + PROTOCOL
+					+ ". Use the agent and server from the same release.");
+		}
+		gameId = text(data, "game_id");
+		token = text(data, "token");
+		mcVersion = text(data, "mc_version");
+		names = text(data, "names");
+		if (!token.matches("[0-9a-f]{64}")) throw new IOException("session.json has no valid token");
+	}
+
+	private static String text(Map<?, ?> data, String key) throws IOException {
+		Object value = data.get(key);
+		if (!(value instanceof String) || ((String) value).isEmpty()) throw new IOException("session.json has no " + key);
+		return (String) value;
+	}
+
+	public static Session read(Path folder) throws IOException {
+		Object data;
+		try {
+			data = Json.parse(new String(Files.readAllBytes(folder.resolve("session.json")), StandardCharsets.UTF_8));
+		} catch (IllegalArgumentException e) {
+			throw new IOException("session.json is broken"); // no details: the file holds the token
+		}
+		if (!(data instanceof Map)) throw new IOException("session.json is broken");
+		return new Session(folder, (Map<?, ?>) data);
+	}
+
+	/** Moves the finished file into place, so the server never reads half of it. */
+	public void writeGame(Map<String, ?> game) throws IOException {
+		Path temp = folder.resolve("game.json.tmp");
+		Files.write(temp, Json.write(game).getBytes(StandardCharsets.UTF_8));
+		Files.move(temp, folder.resolve("game.json"), StandardCopyOption.ATOMIC_MOVE);
+	}
+}

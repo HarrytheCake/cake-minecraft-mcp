@@ -1,0 +1,53 @@
+plugins {
+	id 'java'
+	id 'com.gradleup.shadow'
+}
+
+repositories {
+	mavenCentral()
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+dependencies {
+	implementation 'org.ow2.asm:asm:9.11.1'
+	testImplementation platform('org.junit:junit-bom:5.13.4') // 5.x still runs on Java 8
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 8 // one jar for every Minecraft since 1.12
+	options.encoding = 'UTF-8'
+	options.compilerArgs << '-Xlint:-options'
+}
+
+tasks.named('shadowJar') {
+	archiveFileName = 'mc-dev-bridge-agent.jar'
+	relocate 'org.objectweb.asm', 'io.github.harrythecake.mcdevbridge.shadow.asm'
+	exclude 'META-INF/versions/**', 'META-INF/maven/**', 'module-info.class'
+	manifest {
+		attributes(
+			'Premain-Class': 'io.github.harrythecake.mcdevbridge.Agent',
+			'Can-Retransform-Classes': 'true',
+			'Implementation-Version': project.version
+		)
+	}
+}
+
+// -PtestJava=8 runs the tests on another Java version
+def testJava = (findProperty('testJava') ?: '21').toString().toInteger()
+tasks.named('test') {
+	useJUnitPlatform()
+	javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(testJava) }
+	dependsOn 'shadowJar'
+	systemProperty 'agent.jar', tasks.named('shadowJar').get().archiveFile.get().asFile.path
+	systemProperty 'protocol.dir', rootProject.file('protocol').path
+	testLogging { events 'failed'; exceptionFormat = 'full' }
+	outputs.upToDateWhen { false }
+	afterSuite { desc, result ->
+		if (!desc.parent) println "Java ${testJava}: ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"
+	}
+}
