@@ -1,0 +1,28 @@
+// The smallest Forge project that starts Minecraft 1.20.1. Its mod does nothing: the bridge is what's being tested.
+plugins {
+	id 'java'
+	id 'net.minecraftforge.gradle' version '7.0.42'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(17) }
+}
+
+minecraft {
+	mappings channel: 'official', version: '1.20.1'
+	runs {
+		register('client') {
+			workingDir = layout.projectDirectory.dir('run')
+		}
+	}
+}
+
+repositories {
+	minecraft.mavenizer(it)
+	maven fg.forgeMaven
+	maven fg.minecraftLibsMaven
+}
+
+dependencies {
+	implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.32')
+}
