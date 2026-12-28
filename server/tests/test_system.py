@@ -71,15 +71,16 @@ def test_ends_only_what_shares_our_console(tmp_path, manner):
 
 
 @windows_only
-def test_a_watched_process_tells_how_it_ended():
+@pytest.mark.parametrize('code', [0, 259, -1])  # 259 also means "still running" to one Windows function
+def test_a_watched_process_tells_how_it_ended(code):
     from cake_minecraft_mcp.system import process_started_ms, watch_process
-    child = subprocess.Popen([sys._base_executable, '-c', 'import sys; sys.stdin.read(); sys.exit(259)'], stdin=subprocess.PIPE)
+    child = subprocess.Popen([sys._base_executable, '-c', f'import sys; sys.stdin.read(); sys.exit({code})'], stdin=subprocess.PIPE)
     started = process_started_ms(child.pid)
     assert watch_process(child.pid, started - 3_600_000) is None  # the ID belongs to another process now
     watch = watch_process(child.pid, started)
     assert watch.exit_code() is None
     child.stdin.close()
     child.wait()
-    assert watch.exit_code() == 259
+    assert watch.exit_code() == code
     watch.close()
     assert watch_process(child.pid, started) is None

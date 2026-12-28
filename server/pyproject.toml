@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Start, control and stop Minecraft dev clients from a coding agent"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = []
+dependencies = [
+    "mcp>=2.4,<3",
+]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-xdist>=3"]

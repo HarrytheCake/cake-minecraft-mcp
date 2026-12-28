@@ -17,7 +17,7 @@ kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int32)]
 kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
 
 
@@ -72,7 +72,7 @@ class Watch:
     def exit_code(self) -> int | None:
         """None while the process runs."""
         if self._exit_code is None and self._handle and kernel32.WaitForSingleObject(self._handle, 0) != STILL_RUNNING:
-            code = wintypes.DWORD()
+            code = ctypes.c_int32()  # Java's exit code -1 shows as -1
             kernel32.GetExitCodeProcess(self._handle, ctypes.byref(code))
             self._exit_code = code.value
         return self._exit_code

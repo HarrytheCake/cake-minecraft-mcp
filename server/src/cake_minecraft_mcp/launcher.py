@@ -54,8 +54,9 @@ class Launcher:
         try:
             game = self._run(profile, command, lock, slots)
             try:
+                game.cancel = cancel or game.cancel
                 created(game)
-                self._wait_until_ready(game, cancel or threading.Event())
+                self._wait_until_ready(game)
                 game.phase = 'running'
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
@@ -74,10 +75,8 @@ class Launcher:
         for game in list(self.games):
             if game.phase == 'running' and not game.running():
                 game.finish()
-        for entry in list(self._foreign):
-            game, process = entry
-            if not is_same_process(*process) and game._build.poll() is not None and entry in self._foreign:
-                self._foreign.remove(entry)
+        for game, process in list(self._foreign):
+            if game.phase == 'foreign' and not is_same_process(*process) and game._build.poll() is not None:
                 game.release()
 
     def left_over(self) -> list[dict]:
@@ -147,6 +146,7 @@ class Launcher:
         pid = (read_answer(game.folder, 'game.json') or read_answer(game.folder, 'error.json') or {}).get('pid', 0)
         process = [pid, process_started_ms(pid) or 0]
         self._note(game, other=process)
+        game.phase = 'foreign'
         self._foreign.append((game, process))
 
     @staticmethod
@@ -239,12 +239,12 @@ class Launcher:
                 return pid
         return None
 
-    def _wait_until_ready(self, game: GameHandle, cancel: threading.Event) -> None:
+    def _wait_until_ready(self, game: GameHandle) -> None:
         self._note(game)
         limit_s = game.profile.start_timeout_s
         end, crashed_at = time.monotonic() + limit_s, None
         while time.monotonic() < end:
-            if cancel.is_set():
+            if game.cancel.is_set():
                 raise BridgeError('START_CANCELLED', f'The start of {game.game_id} was cancelled.')
             if not game.pid:
                 if error := read_answer(game.folder, 'error.json'):
@@ -266,7 +266,7 @@ class Launcher:
                     raise crash_error(game.game_id, report, ' while loading')
             elif game.pid and self._shows_a_screen(game):
                 return
-            cancel.wait(0.25)
+            game.cancel.wait(0.25)
         raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
 
     @staticmethod

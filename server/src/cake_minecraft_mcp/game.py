@@ -30,8 +30,8 @@ class GameHandle:
         self.folder = folder
         self.profile = profile  # as it was at the start: the file may change or go while the game runs
         self.pid = 0
-        self.phase = 'starting'  # then 'running', and 'ended' once everything is free again
-        self.ended = threading.Event()
+        self.phase = 'starting'  # then 'running', and 'ended' once everything is free again; 'foreign' if it isn't ours
+        self.cancel = threading.Event()  # for the start only
         self.errors = NewErrors(folder / 'gradle.log')  # has the game's output, and unlike latest.log only this game's
         self.exit_code: int | None = None  # the game's own; None while it runs or if nobody could read it
         self._call = lambda port, operation, args, limit_s: client.call(port, token, operation, args, limit_s)  # keeps the token out of vars()
@@ -189,7 +189,6 @@ class GameHandle:
                     self._slots.release()
                 finally:
                     remove(self._lock)
-                    self.ended.set()
 
     def _note_end(self, build_ended: bool) -> None:
         if self._watch:
