@@ -1,0 +1,38 @@
+import sys
+from pathlib import Path
+
+from mc_dev_bridge import probe
+
+FAKE = Path(__file__).with_name('fake_game.py')
+
+
+def run(tmp_path, monkeypatch, capsys, mode, *extra):
+    monkeypatch.setenv('FAKE_MODE', mode)
+    monkeypatch.setattr('mc_dev_bridge.slots.default_bases', lambda: (tmp_path / 'cake', tmp_path / 'skill'))
+    project = tmp_path / 'project'
+    project.mkdir()
+    (project / 'gradlew.bat').write_text(f'@"{sys.executable}" "{FAKE}" %*\n')
+    (tmp_path / 'agent.jar').write_bytes(b'')
+    profile = tmp_path / 'fake.toml'
+    profile.write_text(f"project = '{project}'\ngradle = ['gradlew.bat']\ntask = ':runClient'\nmc_version = '1.20.4'\n"
+                       "loader = 'fabric'\nnames = 'mojang'\ngradle_java = 'jdk'\nrun_dir = 'run'\n")
+    result = probe.main([str(profile), '--agent', str(tmp_path / 'agent.jar'), '--home', str(tmp_path / 'home'), *extra])
+    return result, capsys.readouterr().out
+
+
+def test_pass(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, '', '--checks', 'status')
+    assert result == 0
+    assert 'PASS fake status' in out and 'PASS fake stop' in out and 'FAIL' not in out
+
+
+def test_build_failure(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'build_failed', '--checks', 'status')
+    assert result == 1
+    assert 'FAIL fake start' in out and 'BUILD_FAILED' in out and 'PASS' not in out
+
+
+def test_game_that_had_to_be_ended(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'frozen', '--checks', 'status', '--stop-limit', '1')
+    assert result == 1
+    assert 'FAIL fake stop' in out

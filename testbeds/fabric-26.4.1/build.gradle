@@ -1,0 +1,13 @@
+// The smallest Fabric project that starts Minecraft 26.4.1. It has no code: the bridge is what's being tested.
+plugins {
+	id 'net.fabricmc.fabric-loom' version '1.20.2' // 26.1 and newer ship unobfuscated, so nothing is remapped
+}
+
+dependencies {
+	minecraft 'com.mojang:minecraft:26.4.1'
+	implementation 'net.fabricmc:fabric-loader:0.20.1'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}

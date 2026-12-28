@@ -1,0 +1,1 @@
+{ "schemaVersion": 1, "id": "bridge_testbed", "version": "1.0.0", "environment": "client", "depends": { "minecraft": "26.4.1" } }
