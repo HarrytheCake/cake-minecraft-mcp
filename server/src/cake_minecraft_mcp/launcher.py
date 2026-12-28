@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 from .client import BridgeError
@@ -22,7 +23,26 @@ INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
 MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
 LOADING_GB = 3  # what a game that is still loading will take soon
+WINDOW_WATCH_S = 0.02  # how long a new window may cover the author's
 CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
+
+
+@contextmanager
+def quiet_windows(game: GameHandle):
+    """The agent only keeps the focus away from new windows. In a thread: a loading game may take seconds to answer."""
+    done, seen = threading.Event(), set()
+
+    def watch() -> None:
+        while not done.wait(WINDOW_WATCH_S):
+            if game.pid:
+                send_new_windows_back(*game.identity, seen)
+
+    if game.profile.quiet_start:
+        threading.Thread(target=watch, daemon=True).start()
+    try:
+        yield
+    finally:
+        done.set()
 
 
 class Launcher:
@@ -57,7 +77,8 @@ class Launcher:
             try:
                 game.cancel = cancel or game.cancel
                 created(game)
-                self._wait_until_ready(game)
+                with quiet_windows(game):
+                    self._wait_until_ready(game)
                 game.phase = 'running'
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
@@ -244,7 +265,6 @@ class Launcher:
         self._note(game)
         limit_s = game.profile.start_timeout_s
         end, crashed_at = time.monotonic() + limit_s, None
-        windows: set[int] = set()
         while time.monotonic() < end:
             if game.cancel.is_set():
                 raise BridgeError('START_CANCELLED', f'The start of {game.game_id} was cancelled.')
@@ -259,8 +279,6 @@ class Launcher:
                 elif info := read_answer(game.folder, 'game.json'):
                     game.attach(info)
                     self._note(game, game=game.identity)
-            if game.pid and game.profile.quiet_start:  # the agent only keeps the focus away from them
-                send_new_windows_back(*game.identity, windows)
             if not game.running() and (game.pid or game._build.poll() is not None):
                 game.finish()
                 raise game.early_end_error()

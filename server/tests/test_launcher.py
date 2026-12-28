@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.game import GameHandle
 from cake_minecraft_mcp.launcher import Launcher
 from cake_minecraft_mcp.system import end_process, process_started_ms
 from cake_minecraft_mcp.profile import Profile
@@ -582,3 +583,22 @@ def test_a_quiet_start_sends_the_window_back(setup, monkeypatch, quiet):
     launcher, profile = setup()
     game = launcher.start(replace(profile, quiet_start=quiet))
     assert set(calls) == ({tuple(game.identity)} if quiet else set())
+
+
+def test_a_busy_game_does_not_keep_its_window_in_front(setup, monkeypatch):
+    """While it loads, a game may need seconds for one answer."""
+    calls = []
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.send_new_windows_back', lambda *args: calls.append(time.monotonic()))
+    ask = GameHandle.ask_status
+
+    def slowly(self, *args):
+        time.sleep(1)
+        return ask(self, *args)
+    monkeypatch.setattr(GameHandle, 'ask_status', slowly)
+    launcher, profile = setup()
+    launcher.start(profile)
+    assert max(b - a for a, b in zip(calls, calls[1:])) < 0.5
+    time.sleep(0.2)
+    count = len(calls)
+    time.sleep(0.3)
+    assert len(calls) == count, 'still moves windows after the start'
