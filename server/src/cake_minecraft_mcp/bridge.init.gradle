@@ -1,4 +1,5 @@
-// Adds the bridge agent to one run task. Values come from environment variables, so no path is ever split.
+// Adds the bridge agent and one start's own arguments to one run task. Values come from environment variables, so
+// nothing is ever split.
 gradle.allprojects { p ->
 	p.tasks.configureEach { t ->
 		if (t.path != System.getenv('CAKE_MINECRAFT_MCP_TASK')) return
@@ -6,5 +7,8 @@ gradle.allprojects { p ->
 			throw new GradleException("The bridge can't start ${t.path}: it isn't a JavaExec task. Use the task that starts the client.")
 		}
 		t.jvmArgs("-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString())
+		def run = new groovy.json.JsonSlurper().parseText(System.getenv('CAKE_MINECRAFT_MCP_RUN'))
+		t.jvmArgs(run.jvm_args)
+		t.args(run.args)
 	}
 }

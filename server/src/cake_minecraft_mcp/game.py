@@ -114,7 +114,7 @@ class GameHandle:
         self._world_open = True  # until the game says otherwise: the author may have opened one since the last answer
         status = self._ask('status', {}, limit_s)
         self._state = status.get('state')
-        self._world_open = self._state in ('in_world', 'unknown') or status.get('singleplayer') is not False
+        self._world_open = self._state in ('in_world', 'loading_world', 'unknown') or status.get('singleplayer') is not False
         for missing in status.get('not_available', []):
             if missing['operation'] == 'stop':
                 self.cannot_stop = missing['why']

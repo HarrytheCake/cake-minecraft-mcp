@@ -17,6 +17,7 @@ from cake_minecraft_mcp.game import GameHandle
 from cake_minecraft_mcp.launcher import Launcher
 from cake_minecraft_mcp.system import end_process, process_started_ms
 from cake_minecraft_mcp.profile import Profile
+from cake_minecraft_mcp.worldcopy import MARKER, WORLD
 
 FAKE = Path(__file__).with_name('fake_game.py')
 
@@ -153,6 +154,113 @@ def test_a_foreign_process_keeps_the_run_folder(setup):
         end_process(pid, started)
     wait_until(lambda: launcher.tidy() or free(setup.root))
     assert setup('')[0].start(profile).stop() is True
+
+
+def with_world(setup, mode=''):
+    launcher, profile = setup(mode)
+    template = setup.root / 'template'
+    template.mkdir()
+    (template / 'level.dat').write_bytes(b'level')
+    return launcher, replace(profile, world=template)
+
+
+def run_arguments(game):
+    return json.loads(json.loads((game.folder / 'seen.json').read_text())['env']['CAKE_MINECRAFT_MCP_RUN'])
+
+
+def test_a_start_with_a_world(setup):
+    launcher, profile = with_world(setup)
+    game = launcher.start(profile, open_world=True)
+    assert game.status()['state'] == 'in_world'
+    assert run_arguments(game) == {'jvm_args': [], 'args': ['--quickPlaySingleplayer', WORLD]}
+    assert (profile.run_dir / 'saves' / WORLD / MARKER).exists()
+    assert game.stop() is True
+    assert launcher.start(profile, open_world=True).status()['state'] == 'in_world'  # again, over the old copy
+
+
+def test_a_start_without_a_world_copies_nothing(setup):
+    launcher, profile = with_world(setup)
+    game = launcher.start(profile)
+    assert game.status()['state'] == 'title' and run_arguments(game) == {'jvm_args': [], 'args': []}
+    assert not (profile.run_dir / 'saves').exists()
+
+
+@pytest.mark.parametrize('mode, screen', [('world_asks', 'BackupConfirmScreen'), ('world_ignored', 'TitleScreen')])
+def test_a_world_that_does_not_open(setup, monkeypatch, mode, screen):
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.WORLD_WAIT_S', 1.5)
+    launcher, profile = with_world(setup, mode)
+    error = code(lambda: launcher.start(profile, open_world=True))
+    assert error.code == 'WORLD_NOT_OPENED' and screen in str(error)
+    assert free(setup.root)
+
+
+def test_a_screen_before_the_world_may_take_its_time_if_it_changes(setup, monkeypatch):
+    """Loading screens may stay as long as they want."""
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.WORLD_WAIT_S', 1)
+    launcher, profile = with_world(setup, 'world_slow')  # the title for 0.6 s, then 2 s of loading
+    assert launcher.start(profile, open_world=True).status()['state'] == 'in_world'
+
+
+@pytest.mark.parametrize('version', ['1.19.4', '1.12.2', 'nonsense'])
+def test_a_world_on_a_version_without_quick_play(setup, version):
+    launcher, profile = with_world(setup)
+    error = code(lambda: launcher.start(replace(profile, mc_version=version), open_world=True))
+    assert error.code == 'NOT_ON_THIS_VERSION' and '1.20' in str(error)
+    assert not (setup.root / 'home').exists() and not profile.run_dir.exists()
+
+
+@pytest.mark.parametrize('version', ['1.20', '1.21.1', '26.4.1'])
+def test_versions_with_quick_play(version):
+    from cake_minecraft_mcp.launcher import check_quick_play
+    check_quick_play(version)
+
+
+def test_a_world_of_the_author_stops_the_start(setup):
+    launcher, profile = with_world(setup)
+    world = profile.run_dir / 'saves' / WORLD
+    world.mkdir(parents=True)
+    (world / 'level.dat').write_bytes(b'precious')
+    assert code(lambda: launcher.start(profile, open_world=True)).code == 'WORLD_NOT_OURS'
+    assert (world / 'level.dat').read_bytes() == b'precious'
+    assert free(setup.root) and not (setup.root / 'home/sessions').exists()
+
+
+def test_extra_jvm_arguments(setup):
+    launcher, profile = setup()
+    profile = replace(profile, allowed_jvm_args=('-Dmymod.', '-Xmx'))
+    args = ['-Dmymod.text=a %PATH% & b', '-Xmx2G']
+    game = launcher.start(profile, jvm_args=args)
+    assert run_arguments(game) == {'jvm_args': args, 'args': []}
+    seen = json.loads((game.folder / 'seen.json').read_text())
+    assert not any('mymod' in part for part in seen['args'])
+
+
+@pytest.mark.parametrize('allowed, args', [
+    (('-Dmymod.',), ['-Dmymod.a=1', '-javaagent:evil.jar']),
+    (('-Dmymod.',), ['x-Dmymod.a=1']),
+    (('-Dmymod.',), ['-dmymod.a=1']),
+    ((), ['-Dmymod.a=1']),
+    (('-Dmymod.',), ['-Dmymod.a=1" -javaagent:evil.jar "']),  # Java would start with two arguments
+    (('-Dmymod.',), ['-Dmymod.a=中文']),  # would arrive as ??
+    (('-Dmymod.',), ['-Dmymod.a=1\n-javaagent:evil.jar']),
+])
+def test_jvm_arguments_the_profile_does_not_allow(setup, allowed, args):
+    launcher, profile = setup()
+    error = code(lambda: launcher.start(replace(profile, allowed_jvm_args=allowed), jvm_args=args))
+    assert error.code == 'JVM_ARG_REFUSED' and args[-1] in str(error)
+    assert not (setup.root / 'home').exists() and not profile.run_dir.exists()
+
+
+def test_a_game_that_loads_a_world_gets_time_to_save(setup):
+    launcher, profile = with_world(setup, 'world_loads_long')
+    launcher._save_limit_s = 4
+    seen = []
+    starting = threading.Thread(target=lambda: code(lambda: launcher.start(profile, created=seen.append, open_world=True)))
+    starting.start()
+    wait_until(lambda: seen and seen[0]._state == 'loading_world')
+    assert seen[0]._close_limit_s() == 4
+    seen[0].cancel.set()
+    starting.join()
 
 
 def ended(game):
@@ -468,9 +576,9 @@ def test_the_lock_names_the_slots_from_the_beginning(setup, monkeypatch):
     launcher, profile = setup()
     locked, run = [], Launcher._run
 
-    def look(self, profile, command, lock, slots):
+    def look(self, profile, command, extra, lock, slots, copying):
         locked.extend(json.loads(lock.read_text())['slots'])
-        return run(self, profile, command, lock, slots)
+        return run(self, profile, command, extra, lock, slots, copying)
     monkeypatch.setattr(Launcher, '_run', look)
     launcher.start(profile)
     assert sorted(Path(p).name for p in locked) == slots(setup.root)

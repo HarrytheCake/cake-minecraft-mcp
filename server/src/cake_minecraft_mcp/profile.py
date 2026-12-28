@@ -21,6 +21,8 @@ class Profile:
     start_timeout_s: int = 900
     quiet_start: bool = True
     ignore_input: bool = False
+    world: Path | None = None
+    allowed_jvm_args: tuple[str, ...] = ()
     probe_click: tuple[int, int] = (0, 0)
     probe_screen: str = ''
 
@@ -52,6 +54,9 @@ class Profile:
             elif name == 'probe_click':
                 ok = isinstance(value, list) and len(value) == 2 and all(type(v) is int for v in value)
                 data[name] = tuple(value) if ok else value
+            elif name == 'allowed_jvm_args':  # an empty beginning would allow everything
+                ok = isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+                data[name] = tuple(value) if ok else value
             elif name == 'start_timeout_s':
                 ok = type(value) is int and value > 0
             elif field.type is bool:
@@ -66,6 +71,8 @@ class Profile:
         run_dir = (project / data['run_dir']).resolve()
         if run_dir == project or not run_dir.is_relative_to(project):
             raise bad('run_dir must be a folder inside the project')
+        if 'world' in data:
+            data['world'] = project / data['world']
         return Profile(**data | {'project': project, 'run_dir': run_dir, 'gradle_java': Path(data['gradle_java'])})
 
 
