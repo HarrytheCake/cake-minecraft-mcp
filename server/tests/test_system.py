@@ -143,3 +143,16 @@ def test_new_windows_go_behind_the_others_once(tmp_path):
     finally:
         for child in children:
             child.kill()
+
+
+@windows_only
+@pytest.mark.parametrize('physical, reservable, free', [(9, 4, 4), (3, 20, 3)])
+def test_free_memory_is_what_programs_can_still_reserve(monkeypatch, physical, reservable, free):
+    """With 10 GB of memory free, programs still crash once everything reserved reaches Windows' limit."""
+    from cake_minecraft_mcp.system import windows
+
+    def fill(status):
+        status._obj.free, status._obj.free_page = physical << 30, reservable << 30
+        return 1
+    monkeypatch.setattr(windows, 'kernel32', type('Kernel', (), {'GlobalMemoryStatusEx': staticmethod(fill)}))
+    assert windows.free_memory() == free << 30

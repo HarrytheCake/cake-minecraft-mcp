@@ -162,11 +162,11 @@ class _MemoryStatus(ctypes.Structure):
 
 
 def free_memory() -> int:
-    """Bytes of physical memory that programs can still get."""
+    """Bytes that programs can still get: of physical memory, and of what Windows lets all programs reserve together."""
     status = _MemoryStatus(length=ctypes.sizeof(_MemoryStatus))
     if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         raise ctypes.WinError()
-    return status.free
+    return min(status.free, status.free_page)  # programs crash at either limit
 
 
 def command_line(command: list[str]) -> list[str] | str:
