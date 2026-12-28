@@ -116,7 +116,8 @@ final class ScreenReader {
 		}
 	}
 
-	private static <T> T orElse(T otherwise, Callable<T> value) {
+	/** For values a mod can break. */
+	static <T> T orElse(T otherwise, Callable<T> value) {
 		try {
 			T found = value.call();
 			return found == null ? otherwise : found;
