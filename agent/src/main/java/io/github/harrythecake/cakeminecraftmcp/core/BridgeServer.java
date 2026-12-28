@@ -25,6 +25,9 @@ public final class BridgeServer {
 	private static final int MAX_BODY = 64 * 1024;
 	private static final String PREFIX = "/v1/";
 
+	/** Written in advance, because later there may be no memory left for it. */
+	private static final byte[] LAST_RESORT = bytes(error("INTERNAL", "The bridge failed. The game may be out of memory. See its log."));
+
 	private final byte[] authorization;
 	private final Map<String, Operation> operations;
 	private HttpServer server;
@@ -110,21 +113,25 @@ public final class BridgeServer {
 		}
 		@SuppressWarnings("unchecked")
 		Map<String, Object> map = (Map<String, Object>) args;
-		reply(http, 200, run(operation, map));
+		send(http, 200, run(operation, map));
 	}
 
-	private static Map<String, Object> run(Operation operation, Map<String, Object> args) {
+	/** Always an answer: without one the caller would wait for nothing. */
+	private static byte[] run(Operation operation, Map<String, Object> args) {
 		try {
-			Map<String, Object> reply = envelope(true);
-			reply.put("result", operation.run(args));
-			Json.write(reply); // a result that can't be written is an error of ours, not a broken reply
-			return reply;
-		} catch (BridgeError e) {
-			return error(e.code(), e.getMessage());
-		} catch (Exception | LinkageError e) {
-			// Only the kind of error: messages may hold paths or player data. The game's log has the rest.
-			System.err.println("[cake-minecraft-mcp] operation failed: " + e);
-			return error("INTERNAL", "The bridge failed with " + e.getClass().getSimpleName() + ". See the game's log.");
+			try {
+				Map<String, Object> reply = envelope(true);
+				reply.put("result", operation.run(args));
+				return bytes(reply); // a result that can't be written is an error of ours, not a broken reply
+			} catch (BridgeError e) {
+				return bytes(error(e.code(), e.getMessage()));
+			} catch (Throwable e) {
+				// Only the kind of error: messages may hold paths or player data. The game's log has the rest.
+				Log.line("operation failed: " + e);
+				return bytes(error("INTERNAL", "The bridge failed with " + e.getClass().getSimpleName() + ". See the game's log."));
+			}
+		} catch (Throwable e) {
+			return LAST_RESORT;
 		}
 	}
 
@@ -157,11 +164,14 @@ public final class BridgeServer {
 	}
 
 	private static void refuse(HttpExchange http, int status, String message) throws IOException {
-		reply(http, status, error("REFUSED", message));
+		send(http, status, bytes(error("REFUSED", message)));
 	}
 
-	private static void reply(HttpExchange http, int status, Map<String, Object> reply) throws IOException {
-		byte[] data = Json.write(reply).getBytes(StandardCharsets.UTF_8);
+	private static byte[] bytes(Map<String, Object> reply) {
+		return Json.write(reply).getBytes(StandardCharsets.UTF_8);
+	}
+
+	private static void send(HttpExchange http, int status, byte[] data) throws IOException {
 		http.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
 		http.sendResponseHeaders(status, data.length);
 		http.getResponseBody().write(data);

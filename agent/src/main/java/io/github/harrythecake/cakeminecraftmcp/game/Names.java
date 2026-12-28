@@ -16,7 +16,7 @@ public final class Names {
 	private final String version;
 	private final Properties names;
 
-	private Names(String version, Properties names) {
+	Names(String version, Properties names) {
 		this.version = version;
 		this.names = names;
 	}
@@ -59,6 +59,31 @@ public final class Names {
 			}
 		}
 		return at;
+	}
+
+	/** The type at the end of the path, by the declared types alone. Throws if a step is missing. Runs nothing of the game. */
+	public Class<?> check(Class<?> start, String key) {
+		Class<?> at = start;
+		for (String step : get(key).split("\\.")) {
+			Class<?> next = typeOf(at, step);
+			if (next == null) {
+				throw new BridgeError(MISSING, key + " doesn't fit Minecraft " + version + ": " + at.getName() + " has no " + step + ".");
+			}
+			at = next;
+		}
+		return at;
+	}
+
+	private static Class<?> typeOf(Class<?> type, String step) {
+		for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+			try {
+				if (step.endsWith("()")) return c.getDeclaredMethod(step.substring(0, step.length() - 2)).getReturnType();
+				return c.getDeclaredField(step).getType();
+			} catch (NoSuchMethodException | NoSuchFieldException e) {
+				// look in the parent class
+			}
+		}
+		return null;
 	}
 
 	/** One step: a field, or a method without arguments written as name(). The target is null for static members. */

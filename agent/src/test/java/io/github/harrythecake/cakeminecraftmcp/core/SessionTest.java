@@ -35,6 +35,28 @@ class SessionTest {
 		assertEquals("mojang", s.names);
 	}
 
+	Session withOptions(String options) throws IOException {
+		write(1, TOKEN);
+		String s = new String(Files.readAllBytes(dir.resolve("session.json")), StandardCharsets.UTF_8);
+		Files.write(dir.resolve("session.json"), s.replace("}", options + "}").getBytes(StandardCharsets.UTF_8));
+		return Session.read(dir);
+	}
+
+	@Test
+	void readsTheOptions() throws IOException {
+		for (String none : new String[] {"", ",\"options\":{}", ",\"options\":{\"quiet_start\":false,\"later\":1}"}) {
+			assertFalse(withOptions(none).quietStart, none);
+			assertFalse(withOptions(none).ignoreInput, none);
+		}
+		assertTrue(withOptions(",\"options\":{\"quiet_start\":true}").quietStart);
+		assertFalse(withOptions(",\"options\":{\"quiet_start\":true}").ignoreInput);
+		assertTrue(withOptions(",\"options\":{\"ignore_input\":true}").ignoreInput);
+		// an option we'd misread must not look as if it worked
+		for (String wrong : new String[] {",\"options\":true", ",\"options\":{\"ignore_input\":\"true\"}"}) {
+			assertTrue(assertThrows(IOException.class, () -> withOptions(wrong)).getMessage().contains("option"), wrong);
+		}
+	}
+
 	@Test
 	void refusesShortToken() throws IOException {
 		write(1, "abc");

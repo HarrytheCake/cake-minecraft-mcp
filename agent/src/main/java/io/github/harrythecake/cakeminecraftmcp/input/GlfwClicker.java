@@ -32,6 +32,7 @@ final class GlfwClicker extends Clicker {
 	public void click(double x, double y, int button) {
 		Object[] move = callback("glfwSetCursorPosCallback");
 		Object[] press = callback("glfwSetMouseButtonCallback");
+		hooks.pointAt(x, y);
 		call(game, PACKAGE + "GLFWCursorPosCallbackI", move[2], "invoke", move[1], x, y);
 		call(game, PACKAGE + "GLFWMouseButtonCallbackI", press[2], "invoke", press[1], button, 1, 0);
 		call(game, PACKAGE + "GLFWMouseButtonCallbackI", press[2], "invoke", press[1], button, 0, 0);

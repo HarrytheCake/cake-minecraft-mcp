@@ -13,6 +13,15 @@ public class SDL_MouseMotionEvent {
 		return this;
 	}
 
+	public SDL_MouseMotionEvent which(int mouse) {
+		event.which = mouse;
+		return this;
+	}
+
+	public int which() {
+		return event.which;
+	}
+
 	public SDL_MouseMotionEvent windowID(int id) {
 		text += " window " + id;
 		return this;

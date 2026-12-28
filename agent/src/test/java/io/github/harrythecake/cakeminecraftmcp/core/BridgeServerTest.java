@@ -40,14 +40,29 @@ class BridgeServerTest {
 			m.put("state", "title");
 			m.put("screen", "TitleScreen");
 			m.put("singleplayer", false);
+			m.put("not_available", Collections.emptyList());
 			return m;
 		});
 		ops.put("refuse", args -> { throw new BridgeError("NOT_IN_WORLD", "Open a world first."); });
 		ops.put("crash", args -> { throw new IllegalStateException("secret detail"); });
 		ops.put("broken", args -> { throw new NoSuchMethodError("secret detail"); });
+		ops.put("memory", args -> { throw new OutOfMemoryError("secret detail"); });
+		ops.put("deep", args -> { throw new StackOverflowError(); });
+		ops.put("other", args -> { throw BridgeServerTest.<RuntimeException>sneaky(new Throwable("secret detail")); });
+		ops.put("huge", args -> Collections.singletonMap("a", new Object() {
+			@Override
+			public String toString() {
+				throw new OutOfMemoryError("secret detail"); // while the reply is written
+			}
+		}));
 		ops.put("slow", args -> { Thread.sleep(300); return Collections.emptyMap(); });
 		server = new BridgeServer(TOKEN, ops);
 		port = server.start();
+	}
+
+	@SuppressWarnings("unchecked")
+	static <T extends Throwable> T sneaky(Throwable t) throws T {
+		throw (T) t;
 	}
 
 	@AfterEach
@@ -147,6 +162,19 @@ class BridgeServerTest {
 		assertTrue(reply.contains("\"code\":\"INTERNAL\"") && reply.contains("IllegalStateException"), reply);
 		assertFalse(reply.contains("secret detail"));
 		assertTrue(body(post("broken", AUTH, "{}")).contains("NoSuchMethodError"));
+	}
+
+	@Test
+	void everythingThrownGetsAnAnswerAndTheServerGoesOn() throws IOException {
+		for (int round = 0; round < 3; round++) { // more often than the server has threads
+			for (String op : new String[] {"memory", "huge", "deep", "other"}) {
+				String reply = post(op, AUTH, "{}");
+				assertTrue(reply.startsWith("HTTP/1.1 200") && reply.contains("\"ok\":false") && reply.contains("\"code\":\"INTERNAL\""), op + ": " + reply);
+				assertFalse(reply.contains("secret detail"));
+			}
+		}
+		assertTrue(body(post("memory", AUTH, "{}")).contains("OutOfMemoryError"));
+		assertEquals(200, status(post("echo", AUTH, "{}")));
 	}
 
 	@Test

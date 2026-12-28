@@ -70,7 +70,7 @@ public final class ClickOperations {
 		} finally {
 			if (!settled) clicker.cancel(); // a click reported as failed must not happen later
 		}
-		result.put("after", game.status());
+		result.put("after", game.onMainThread(game::statusNow));
 		return result;
 	}
 

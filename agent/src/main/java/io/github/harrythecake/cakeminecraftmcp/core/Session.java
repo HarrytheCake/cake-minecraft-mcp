@@ -16,6 +16,10 @@ public final class Session {
 	public final String token;
 	public final String mcVersion;
 	public final String names;
+	/** New game windows don't come to the front. */
+	public final boolean quietStart;
+	/** The game ignores the real mouse and keyboard. */
+	public final boolean ignoreInput;
 
 	private Session(Path folder, Map<?, ?> data) throws IOException {
 		this.folder = folder;
@@ -27,7 +31,19 @@ public final class Session {
 		token = text(data, "token");
 		mcVersion = text(data, "mc_version");
 		names = text(data, "names");
+		quietStart = option(data, "quiet_start");
+		ignoreInput = option(data, "ignore_input");
 		if (!token.matches("[0-9a-f]{64}")) throw new IOException("session.json has no valid token");
+	}
+
+	/** False if it's missing. */
+	private static boolean option(Map<?, ?> data, String key) throws IOException {
+		if (!data.containsKey("options")) return false;
+		Object options = data.get("options");
+		if (!(options instanceof Map)) throw new IOException("session.json has broken options");
+		Object value = ((Map<?, ?>) options).get(key);
+		if (value != null && !(value instanceof Boolean)) throw new IOException("the option " + key + " in session.json must be true or false");
+		return Boolean.TRUE.equals(value);
 	}
 
 	private static String text(Map<?, ?> data, String key) throws IOException {
