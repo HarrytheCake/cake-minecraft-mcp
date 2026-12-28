@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -24,3 +25,61 @@ def test_other_systems_get_a_clear_answer(tmp_path, platform):
     assert result.returncode == 1, result.stderr
     assert 'SYSTEM_NOT_SUPPORTED' in result.stdout and platform in result.stdout
     assert not (tmp_path / 'home').exists()
+
+
+windows_only = pytest.mark.skipif(sys.platform != 'win32', reason='Windows')
+
+BUILD = """
+import signal, subprocess, sys, time
+from pathlib import Path
+folder, stubborn = Path(sys.argv[1]), sys.argv[2] == 'stubborn'
+if stubborn:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+daemon = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], creationflags=subprocess.DETACHED_PROCESS)
+(folder / 'pids').write_text(f'{__import__("os").getpid()} {daemon.pid}')
+(folder / 'ready').touch()
+try:
+    time.sleep(60)
+except KeyboardInterrupt:
+    (folder / 'asked').touch()
+"""
+
+
+@windows_only
+@pytest.mark.parametrize('manner', ['polite', 'stubborn'])
+def test_ends_only_what_shares_our_console(tmp_path, manner):
+    """A Gradle daemon has left the console. It may serve other builds, so it has to stay."""
+    from cake_minecraft_mcp.system import end_own_console, end_process, process_started_ms, start_in_own_console
+    (tmp_path / 'build.py').write_text(BUILD)
+    (tmp_path / 'gradlew.bat').write_text(f'@"{sys.executable}" "%~dp0build.py" %*\n')
+    child = start_in_own_console([str(tmp_path / 'gradlew.bat'), str(tmp_path), manner], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not (tmp_path / 'ready').exists():
+        time.sleep(0.05)
+    build, daemon = map(int, (tmp_path / 'pids').read_text().split())
+    daemon_started = process_started_ms(daemon)
+    try:
+        begin = time.monotonic()
+        end_own_console(child, 1 if manner == 'stubborn' else 20)
+        assert time.monotonic() - begin < 10
+        assert child.poll() is not None and process_started_ms(build) is None
+        assert (tmp_path / 'asked').exists() == (manner == 'polite')
+        assert process_started_ms(daemon) == daemon_started
+        end_own_console(child, 1)  # nothing left to do
+    finally:
+        end_process(daemon, daemon_started)
+
+
+@windows_only
+def test_a_watched_process_tells_how_it_ended():
+    from cake_minecraft_mcp.system import process_started_ms, watch_process
+    child = subprocess.Popen([sys._base_executable, '-c', 'import sys; sys.stdin.read(); sys.exit(259)'], stdin=subprocess.PIPE)
+    started = process_started_ms(child.pid)
+    assert watch_process(child.pid, started - 3_600_000) is None  # the ID belongs to another process now
+    watch = watch_process(child.pid, started)
+    assert watch.exit_code() is None
+    child.stdin.close()
+    child.wait()
+    assert watch.exit_code() == 259
+    watch.close()
+    assert watch_process(child.pid, started) is None

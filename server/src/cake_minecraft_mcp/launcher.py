@@ -12,8 +12,8 @@ from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
 from .slots import Slots
-from .system import (POPEN_OPTIONS, command_line, end_own_tree, end_process, free_memory, is_same_process,
-                     process_started_ms)
+from .system import (command_line, end_own_console, end_process, free_memory, is_same_process, process_started_ms,
+                     start_in_own_console)
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
@@ -102,7 +102,7 @@ class GameHandle:
             try:
                 self._build.wait(timeout=30)
             except subprocess.TimeoutExpired:
-                end_own_tree(self._build)
+                end_own_console(self._build, 10)
         finally:  # also after Ctrl+C
             self._release()
 
@@ -145,9 +145,8 @@ class Launcher:
             prepare_run_folder(profile.run_dir)
             game_id, folder, token = create_session(self.home, profile)
             log = (folder / 'gradle.log').open('wb')
-            build = subprocess.Popen(command, cwd=profile.project, env=self._environment(profile, folder),
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                     **POPEN_OPTIONS)
+            build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder),
+                                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         except BaseException:
             if log:
                 log.close()
@@ -163,24 +162,26 @@ class Launcher:
             if e.code != 'NOT_OUR_GAME':
                 if game.pid:
                     end_process(game.pid, game._started_ms)
-                end_own_tree(build)
+                end_own_console(build, 10)
             game._release()
             raise
         except BaseException:  # Ctrl+C while the game is loading
             if game.pid:
                 end_process(game.pid, game._started_ms)
-            end_own_tree(build)
+            end_own_console(build, 10)
             game._release()
             raise
         self.games.append(game)
         return game
 
     @staticmethod
-    def _command(profile: Profile) -> list[str] | str:
+    def _command(profile: Profile) -> list[str]:
         program = profile.project / profile.gradle[0]
         first = str(program) if program.is_file() else profile.gradle[0]
         try:
-            return command_line([first, *profile.gradle[1:], '-I', str(INIT_SCRIPT), profile.task])
+            command = [first, *profile.gradle[1:], '-I', str(INIT_SCRIPT), profile.task]
+            command_line(command)  # says so now if a part can't be passed on
+            return command
         except ValueError as e:
             raise BridgeError('BAD_PROFILE', f'{profile.name}: {e}.') from None
 
