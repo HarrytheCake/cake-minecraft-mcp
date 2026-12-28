@@ -1,10 +1,14 @@
 """Windows. A process ID alone never identifies a process: Windows reuses them."""
 import ctypes
+import msvcrt
+import os
 import re
 import subprocess
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
+from typing import BinaryIO
 
 QUERY, TERMINATE, SYNCHRONIZE = 0x1000, 0x0001, 0x100000
 STILL_RUNNING = 0x102
@@ -18,6 +22,9 @@ kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
 kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int32)]
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                 wintypes.DWORD, wintypes.HANDLE]
 kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
 
 
@@ -31,6 +38,8 @@ user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] *
 BOTTOM = 1
 # neither size, place nor focus change, and a window that doesn't answer can't hold us up
 ONLY_ORDER = 0x0001 | 0x0002 | 0x0010 | 0x4000
+GENERIC_READ, OPEN_EXISTING, INVALID_HANDLE = 0x80000000, 3, ctypes.c_void_p(-1).value
+SHARE_ALL = 0x1 | 0x2 | 0x4  # others may read, write, and also rename or delete, which Python's own open() prevents
 
 
 def _started_ms(handle) -> int | None:
@@ -167,6 +176,14 @@ def free_memory() -> int:
     if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         raise ctypes.WinError()
     return min(status.free, status.free_page)  # programs crash at either limit
+
+
+def open_shared(path: Path) -> BinaryIO:
+    """Opens a file for reading without getting in the way of a program that writes, renames or deletes it."""
+    handle = kernel32.CreateFileW(str(path), GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING, 0, None)
+    if handle == INVALID_HANDLE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb')
 
 
 def command_line(command: list[str]) -> list[str] | str:
