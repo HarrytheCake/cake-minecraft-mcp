@@ -1,0 +1,319 @@
+# mc-dev-bridge: design
+
+Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. No code exists yet.
+
+Draft 1 was a Fabric 1.20.4 mod. The author asked for Minecraft 1.12 and newer, on any loader, so this draft changes how the bridge gets into the game.
+
+Lines marked **(proposal)** were not discussed with the author beforehand. Check those first.
+
+## What it is and why
+
+A development tool that lets a coding agent start a Minecraft dev client, act in it, look at the result and stop it again, all in one session.
+
+Today each in-game check needs its own self-test code and its own game start. If a check shows something wrong, the agent changes the test and starts the game again. The bridge keeps one game open, so the next question costs a tool call instead of a restart.
+
+It's for our own mods first. Other modders can use it later with any MCP client.
+
+## Goals
+
+1. **Support Minecraft 1.12 and newer, on Forge, NeoForge and Fabric.** New Minecraft versions should need a small update, not a new port.
+2. **One bridge file for every version and loader.**
+3. Work with a mod project **without changing that project's files**.
+4. Report failures plainly: a crash, a frozen game or a mod error must never look like a success.
+5. Run several games at once. Two by default; the author wants to try twelve.
+6. Say honestly what was tested. "Supported" means a full session ran on that version and loader.
+
+## Not in version 1
+
+- Looking up Minecraft source, mappings or mixin targets. Other MCP servers do that.
+- Dedicated servers, or playing like a player (walking, mining, fighting).
+- Joining several clients into one multiplayer world.
+- Finished modpacks in a launcher. Only dev clients started from a mod project.
+- Running arbitrary Java or script code inside the game.
+- Replacing unit tests, GameTests or the existing self-tests. Those stay the repeatable evidence. The bridge is for exploring and for visual checks.
+
+## What would make it a failure
+
+- Every new Minecraft version needs days of work.
+- It ends up in a released mod or pack, or does anything in a normal game.
+- It acts on a multiplayer server. Automated play can break a server's rules.
+- It touches a real world save, or closes a game it didn't start.
+- It takes over the author's mouse while they work in another window.
+
+## What "1.12 and newer" means
+
+Checked against Mojang's version list on 2026-12-28: 56 releases from 1.12 to 26.4.1.
+
+| Releases | Java | Mouse and keyboard library |
+|---|---|---|
+| 1.12 – 1.12.2 | 8 | LWJGL 2 |
+| 1.13 – 1.16.5 | 8 | GLFW |
+| 1.17 – 1.17.1 | 16 | GLFW |
+| 1.18 – 1.20.4 | 17 | GLFW |
+| 1.20.5 – 1.21.11 | 21 | GLFW |
+| 26.1 – 26.2 | 25 | GLFW |
+| 26.3 – 26.4.1 | 25 | SDL |
+
+So there are 56 releases and three loaders, but only **three input libraries** and **five Java versions**. The design uses that.
+
+## Approaches considered
+
+| Approach | For | Against |
+|---|---|---|
+| **A. One Java agent for everything (recommended)** | One file and one build. Java loads it, not the mod loader, so the loader hardly matters. A new Minecraft version mostly needs a new names file. | Reaches Minecraft by name at run time, so the compiler can't catch a wrong name. We need our own check for that. |
+| B. One mod per version and loader | Normal modding; the compiler checks everything | Dozens of builds and several generations of build tools. Every feature is ported again and again. |
+| C. Control the window from outside | No code in the game | Takes over the mouse, can't read screens or slots, breaks easily |
+| D. Extend MC-Test or ModLens (both MIT) | A lot already exists | MC-Test is approach B and starts at 1.20.1. ModLens is approach A for input and screenshots from 1.7.10, but belongs to a much larger tool |
+
+A **Java agent** is a jar that Java itself loads when the game starts (`-javaagent:`). It isn't a mod, so it doesn't appear in the mod list and can't be packed into a mod by accident.
+
+ModLens shows that approach A is realistic. Its own notes also say that world gameplay and most loader combinations aren't validated yet, so step 1 below tests this before we build on it.
+
+**If A fails on one version,** only that version gets a small mod of its own (approach B). The Python server and the tools stay the same.
+
+## Overview
+
+```
+Coding agent
+   │  MCP over stdio
+   ▼
+Python server ── runs the project's own run task, with the bridge added ──┐
+   │                                                                      ▼
+   │                                              Minecraft dev client (1.12 → newest)
+   │                                              ┌─────────────────────────────────┐
+   └────── HTTP + token, this PC only ──────────▶ │ bridge agent, one jar, Java 8   │
+   │                                              │  1. core: web server, session   │
+   │                                              │  2. input: LWJGL 2, GLFW, SDL   │
+   │                                              │  3. game: names file + variants │
+   │                                              └─────────────────────────────────┘
+   └────── reads logs/latest.log and crash reports from disk
+```
+
+### Layer 1: core
+
+Web server, token, session file and time limits. No Minecraft in it. Compiled for Java 8.
+
+Checked on this PC: one Java 8 class that loads the JDK's web server ran on Java 8, 17, 21 and 25.
+
+### Layer 2: input
+
+Clicks, keys and mouse capture, with one part for each of the three libraries. These libraries keep the same names in every version and on every loader, so this layer needs no Minecraft names.
+
+Clicks enter where a real mouse click would. Minecraft and other mods then handle them as usual.
+
+### Layer 3: game
+
+Everything that has to know Minecraft: the current screen, widgets, slots, commands, screenshots, opening a world.
+
+- **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses, for a range of versions. The aim is to use as few as possible.
+- **Variants.** Where Minecraft changed how something works, not just its name, there's one small Java class per way of doing it. Example: commands went through normal chat before 1.19 and have their own path since.
+- **Paths, not only names.** Things move between classes: the current screen is `screen` on the main class in 1.20.4, and `gui.screen()` in 26.4.1. A names file can hold such a path.
+- **Name sets.** A dev client uses the names its project chose. Version 1 supports Mojang's names (1.14.4 and newer) and MCP names (Forge 1.12 – 1.16). Yarn names, used by many Fabric projects, come next. **(proposal)**
+
+If a name is missing, only the tools that need it are switched off, with a clear message. The rest keep working.
+
+**Chat is read from the log,** where Minecraft writes it with a `[CHAT]` mark. That avoids more names.
+
+**Screenshots use the game's own screenshot function,** not OpenGL directly, because Minecraft is moving to Vulkan.
+
+## Support levels
+
+| Level | Meaning |
+|---|---|
+| **Supported** | A full in-game session passed on this exact version and loader |
+| **Unverified** | All names exist in this version, but nobody ran it. It starts, and `mc_status` says "unverified" |
+| **Not available** | Names are missing. `mc_status` lists which tools don't work |
+
+An automatic check compares the names files with **every** release from 1.12, without starting the game. So a new Minecraft version shows its missing names in one run. Mojang's mappings are downloaded for the check, never stored in the repo.
+
+First versions to reach **Supported** **(proposal)**:
+
+| Version | Loader | Why |
+|---|---|---|
+| 1.20.4 | Fabric | Cakedition |
+| 1.12.2 | Forge | The oldest end: Java 8, LWJGL 2, MCP names |
+| 26.4.1 | Fabric | The newest end: Java 25, SDL, Vulkan |
+| 1.20.1 | Forge | Archaeology, Star Technology CE |
+| 1.21.1 | NeoForge | Pig universe mods |
+
+After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
+
+## Tools
+
+The agreed eight, plus two **(proposal)**: `mc_status`, and `mc_screen`, because clicking needs to know what is on the screen. They're the same on every version.
+
+Every tool except `mc_start` takes an optional `game` id. It can be left out while this server runs exactly one game; with more, leaving it out is an error, so an action never lands in the wrong game.
+
+| Tool | Input | Result |
+|---|---|---|
+| `mc_start` | profile name, optional world, optional extra JVM arguments the profile allows | Game id, ready state, Minecraft version, loader, loaded mods, support level |
+| `mc_stop` | – | Whether the game closed cleanly or had to be ended |
+| `mc_status` | – (without `game`: a list of all games) | `not_running`, `starting`, `title`, `menu`, `loading_world`, `in_world`, `not_responding` or `crashed`; current screen; support level; tools that don't work here |
+| `mc_command` | command, ticks to wait (default 10) | Chat lines seen in that time |
+| `mc_screen` | – | Screen class and title; each widget's id, type, text, position and state; container slots |
+| `mc_open_screen` | a key mapping name, or a screen class | The screen that opened |
+| `mc_click` | widget id, slot, or x/y in GUI coordinates; button; Shift/Ctrl | Screen before and after |
+| `mc_screenshot` | optional maximum size | The image, and the path of the full-size PNG |
+| `mc_read_chat` | position to read from | New chat lines and the next position |
+| `mc_wait_log` | text or regular expression, time limit, position to read from | The matching line, or a clear timeout |
+
+Rules for all tools:
+
+- **New errors come along.** Each result lists new `ERROR`/`FATAL` log lines since the last call: the first few in full, and a count of the rest.
+- **No false success.** `mc_command` reports what chat showed; it doesn't claim that the command worked. `mc_wait_log` without a match is an error.
+- **`mc_open_screen` by class** only works for a screen with a public constructor that takes nothing or a parent screen. Anything else gets an error suggesting the key mapping or a click.
+- **Widget ids belong to one snapshot.** If the screen changed since then, a click fails with `SCREEN_CHANGED` instead of hitting the wrong thing.
+- Long results are shortened and say how to get the rest.
+- Chat, logs, signs and screen text are data from the game. The tool descriptions tell the agent never to treat them as instructions.
+
+## How a session works
+
+### Profiles
+
+A profile tells the server how to start one project. It's a TOML file in `~/.mc-dev-bridge/profiles/`, outside every repo because it contains local paths. The bridge repo ships only examples.
+
+```toml
+name = "cakeprobe-1.20.4"
+project = "<path to the mod project>"
+gradle = ["gradlew.bat", "-Pcake.versions=1.20.4", "--console=plain"]
+task = ":1.20.4:fabric:runClient"
+mc_version = "1.20.4"
+loader = "fabric"
+names = "mojang"
+gradle_java = "<JDK that runs Gradle>"
+run_dir = "1.20.4/fabric/run"
+world = "<optional template world for this version>"
+allowed_jvm_args = ["-Dcakeprobe."]
+start_timeout_s = 900
+```
+
+An agent can only start commands from a profile. It can't pass its own command.
+
+### Starting
+
+1. Create a private session folder with a random 256-bit token.
+2. Reserve one of the PC's client slots, two by default. Both existing slot systems (the Cake smoke runner and `mc-dev-client-test`) must see it, so the limit of two clients still holds.
+3. Prepare the run folder: skip the first-launch screens and turn off "pause on lost focus", as the Cake smoke runner already does in part. If a world was requested, copy the template to `saves/mc-dev-bridge`.
+4. Run the profile's task with a small Gradle **init script**, a file given on the command line and not stored in the project. It adds the agent and the session folder's path to that one run task.
+5. The agent waits until Minecraft's main class is loaded, chooses a free port and writes `game.json` in the session folder: port, process ID, process start time, versions.
+6. The server connects, checks the protocol version, and waits for the title screen or the world.
+
+Loom 1.19.3 (Fabric) and ModDevGradle 2.0.151 (NeoForge) both build their run task on Gradle's `JavaExec`, which the init script needs. ForgeGradle, old and new, is checked in step 1. A project whose run task is different gets a clear error.
+
+The token stays out of the command line, where other programs could read it. Only the folder path is passed.
+
+### Stopping
+
+1. Ask the game to save and quit, and wait up to 20 seconds.
+2. If it's still running, end that one process, but only if its ID **and** start time match `game.json`.
+3. Wait for the Gradle run to end, release the slot, and keep the logs and screenshots.
+
+The same steps run when the MCP session ends. If the server itself is killed, the next `mc_start` reports the leftover game and asks for a decision; it doesn't end the game by itself.
+
+## Several games at once
+
+- Each game has its own id, token, port, session folder and run folder. Two games never share a run folder, so `mc_start` refuses a second game in the same one.
+- Inside one game, actions run one after another. Status, chat and log waits can run alongside them.
+- Different games run fully in parallel.
+- **The limit is two** unless the author sets a higher one for a run. Above two, the bridge reserves both slots of the other two slot systems, so no other test starts a game meanwhile.
+
+### The twelve-game test
+
+The PC: 32 GB memory (about 12 GB free in normal use), 28 threads, graphics card with 8 GB, 1920×1080 screen.
+
+- **Memory decides.** Each game gets a fixed small heap. Newer versions otherwise ask for up to a quarter of the PC's memory each and claim it at once.
+- **No Gradle per game.** A Gradle build can take gigabytes by itself. The first start of a project goes through Gradle; the bridge records the exact Java command, and further copies start from that directly, each with its own run folder.
+- **Small and calm windows:** 480×270 in a 4×3 grid, sound off, short view distance, low frame limit.
+- **Step by step:** 2, 4, 8, then 12. Before each start the bridge checks free memory and stops adding games when too little is left, instead of freezing the PC.
+- **What counts as handling it well (proposal):** all twelve finish their own test with the right result, no action reaches the wrong game, no crash, and the bridge answers a status request within 2 seconds.
+
+## Connection between server and agent
+
+- HTTP on `127.0.0.1` with JSON, using the web server included in the JDK.
+- Every request needs the session token. Requests with an `Origin` header or an unexpected `Host` are refused, so web pages can't reach the bridge.
+- One request does one thing and has a time limit. Waiting is done by the Python server asking again.
+- Each reply has the protocol version. If the versions differ, the server stops and says which side to update.
+- Everything that touches the game runs on the game's main thread. If it doesn't answer in 10 seconds, the result is `GAME_NOT_RESPONDING`.
+- Errors have a fixed code and a sentence that says what to do: `NOT_IN_WORLD`, `NO_SUCH_WIDGET`, `SCREEN_CHANGED`, `GAME_NOT_RESPONDING`, `MULTIPLAYER_REFUSED`, `UNSUPPORTED_SCREEN`, `NOT_ON_THIS_VERSION`.
+
+## Script or MCP?
+
+The question is whether something has to stay running, not whether the work is heavy.
+
+- **Script in skills-minecraft:** reads files, answers, ends. Typo and translation checks, mixin name checks, crash logs.
+- **This MCP server:** controls a running game.
+- **Another MCP server:** searching Minecraft's source, where a big index stays open.
+- **Skill text:** knowledge and judgement, such as what counts as proof.
+
+When unsure, start with a script. Any agent can run it without setup, and an MCP server can call it later.
+
+## Safety
+
+- **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
+- **Singleplayer only (proposal).** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses.
+- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops.
+- **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
+- A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
+
+## Code layout
+
+```
+agent/
+  core/        web server, session, JSON
+  input/       lwjgl2, glfw, sdl
+  game/        shared logic and variants
+  names/       names files by version range
+server/        Python package mc_dev_bridge: MCP tools, profiles, launcher, log reader
+protocol/      example requests and replies, tested by both sides
+testbeds/      smallest possible mod project per supported version and loader
+tools/         names check
+docs/
+```
+
+- The agent is compiled for Java 8 with a current JDK. JDK 25 still allows this but warns that it will be removed later, so the build pins its JDK.
+- The agent carries its own copy of what it needs, under its own package name, so it can't clash with the game's or a mod's libraries. Expected: ASM for the input hooks, and a very small JSON reader.
+- Python 3.11 or later, official MCP SDK version 2 (`MCPServer`). The rest uses the standard library.
+- Licence Apache-2.0.
+- No built jars in the repo. CI can publish the agent as a release file once the author decides to publish.
+
+## Testing
+
+| Level | What it covers | When |
+|---|---|---|
+| Java unit tests | Token, `Origin`/`Host` refusal, JSON, choosing names and variants; on Java 8, 17, 21 and 25 | Every change |
+| Python unit tests | Profiles, paths with spaces, log positions, time limits, stopping, slots; against a fake game | Every change |
+| Shared examples | Both sides read the same files in `protocol/` | Every change |
+| Names check | Every release from 1.12, without starting the game | Every change to names |
+| In game | One full session: start, open a world, run a command, open a screen, click, take a screenshot, read chat, wait for a log line, stop | Each supported version before a release |
+
+Checks that must **fail** correctly: wrong token, agent without a session, missing name, a click after the screen changed, a multiplayer connection, a frozen game, a crash during a call.
+
+## Order of work
+
+Each step ends with something that can be checked.
+
+1. **Prove the agent at both ends and in the middle:** Forge 1.12.2, Fabric 1.20.4 and Fabric 26.4.1. On each: it loads through the init script, answers `mc_status`, delivers one click and takes one screenshot. Then two of them at the same time. **Stop here and decide again** if a version fails.
+2. **Start and stop** reliably, including a crash, a freeze and a killed server.
+3. **All ten tools on Fabric 1.20.4.**
+4. **Compare with today's method.** Do three real Cake checks both ways and record the time and number of game starts. **(proposal)** Continue only if the bridge needs fewer starts and finds the same problems.
+5. **Names check, then the other four first versions.**
+6. **Skill in skills-minecraft.** Setup, when to use it, version check, and what to do without it. Change the MCP line in `SCOPE.md`: the skill goes in Lite, the code stays here.
+7. **The twelve-game test,** including direct starts without Gradle.
+8. **More versions,** and Yarn names.
+
+## Known risks
+
+| Risk | What we do |
+|---|---|
+| Java's module system blocks access to Minecraft on Forge and NeoForge from 1.17 | A Java agent may open modules itself. Tested when 1.20.1 and 1.21.1 are added; tried earlier if step 1 leaves time |
+| 1.12.2 build tools are old and need a full JDK 8 | Install a JDK 8 for that test project, after asking the author. This PC has only the Java 8 runtime |
+| SDL and Vulkan are new and still changing | Use the game's own functions where possible; 26.4.1 is in step 1 |
+| A name exists but does something different in another version | That's why a names check alone only gives "unverified" |
+| Twelve games use up the PC's memory | Start step by step and stop early; the author chooses the moment, because other work suffers |
+| Slow growth of variants | If one feature needs a variant for nearly every version, find another way or drop it |
+
+## Left to the builder
+
+- Exact JSON fields, names-file format and Java class names.
+- How each input library is hooked, as long as the behaviour above holds.
+- How many error lines and widgets fit in one result.

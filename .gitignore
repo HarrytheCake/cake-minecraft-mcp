@@ -1,0 +1,25 @@
+# builds: never commit built jars
+build/
+bin/
+dist/
+.gradle/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# game runs
+run/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# local profiles and sessions hold paths and tokens
+profiles/*.toml
+!profiles/example.toml
+.mc-dev-bridge/
+
+# editors
+.idea/
+.vscode/
