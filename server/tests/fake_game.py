@@ -90,6 +90,9 @@ class Handler(BaseHTTPRequestHandler):
                     crash()
                     os._exit(255)
                 reply['result']['state'] = 'starting'
+            if mode == 'noisy' and age > 1.5 and not (folder / 'noise').exists():
+                (folder / 'noise').touch()
+                print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
             if mode == 'partly':
                 reply['result']['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
             if mode == 'hung' and age > 2:
@@ -121,8 +124,6 @@ class Handler(BaseHTTPRequestHandler):
             threading.Timer(0.5, os._exit, [0 if op == 'close' else 255]).start()
             self.connection.close()
             return
-        elif op == 'log':
-            print(args['line'], flush=True)
         elif op == 'click_refused':
             reply = {'protocol': 1, 'ok': False, 'error': {'code': 'CLICK_REFUSED', 'message': 'The library refused it.'}}
         elif op == 'garbage':

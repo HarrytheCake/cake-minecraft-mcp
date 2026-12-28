@@ -180,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('at most two games')
     if 'screenshot' in checks:  # it contains the click check, which needs the title screen
         checks = [c for c in checks if c != 'click']
+    sys.stdout.reconfigure(errors='replace')  # a crash report may hold letters this console can't show
     launcher = Launcher(args.agent, args.home, stop_limit_s=args.stop_limit)
     try:
         return 0 if probe(launcher, [Profile.load(p) for p in args.profiles], checks, args.out) else 1

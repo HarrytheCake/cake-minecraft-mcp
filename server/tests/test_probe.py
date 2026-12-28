@@ -1,3 +1,5 @@
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -164,3 +166,16 @@ def test_a_dead_neighbour_is_not_unaffected(state):
 
     with pytest.raises(probe.CheckFailed, match='right-1'):
         probe.Run(None, [Neighbour()]).screens_of_others(None)
+
+
+def test_a_report_in_any_language_can_be_shown(tmp_path):
+    """A pipe on Windows has an old encoding that can't hold every letter."""
+    code = ('import sys; from cake_minecraft_mcp import probe; '
+            'probe.main.__globals__["probe"] = lambda *args: print("\\u51fa\\u9519") or True; '
+            'sys.exit(probe.main([sys.argv[1]]))')
+    profile = tmp_path / 'x.toml'
+    profile.write_text("project = '.'\ngradle = ['g']\ntask = ':t'\nmc_version = '1'\nloader = 'l'\nnames = 'n'\n"
+                       "gradle_java = 'j'\nrun_dir = 'run'\n")
+    result = subprocess.run([sys.executable, '-c', code, str(profile)], capture_output=True,
+                            env=dict(os.environ) | {'PYTHONIOENCODING': 'cp1252'})
+    assert result.returncode == 0, result.stderr

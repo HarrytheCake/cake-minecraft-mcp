@@ -295,6 +295,19 @@ def test_a_frozen_game(setup):
     assert setup.free()
 
 
+def test_new_errors_come_along_once(setup):
+    setup.profile('fake', 'noisy')
+
+    async def work(client):
+        await ok(client, 'mc_start', profile='fake')
+
+        async def errors():
+            return (await ok(client, 'mc_status', game='fake-1')).get('new_errors')
+        assert await until(errors) == {'lines': ['[12:00:00] [Render thread/ERROR] (stand-in) no texture'], 'more': 0}
+        assert await errors() is None
+    setup.run(work)
+
+
 def test_the_author_closes_the_game(setup):
     setup.profile('fake', 'closed_by_hand')
 
