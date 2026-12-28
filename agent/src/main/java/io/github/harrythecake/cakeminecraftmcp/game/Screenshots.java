@@ -81,24 +81,54 @@ public final class Screenshots {
 		}
 	}
 
-	private void grab(String name, int[] size) throws ReflectiveOperationException {
-		Names names = game.names();
-		String[] words = names.get("screenshot.args").split(",");
+	/** Throws if the names of this version don't lead to the game's function. Runs nothing of the game. */
+	public void check() {
+		function();
+	}
+
+	private void grab(String name, int[] size) throws IllegalAccessException {
+		Method function = function();
+		String[] words = words();
 		Object[] args = new Object[words.length];
 		for (int i = 0; i < words.length; i++) args[i] = argument(words[i], name, size);
-
-		Class<?> type = Class.forName(names.get("screenshot.class"), true, game.client().getClass().getClassLoader());
-		String method = names.get("screenshot.method");
-		for (Method m : type.getMethods()) {
-			if (!m.getName().equals(method) || !fits(m.getParameterTypes(), args)) continue;
-			try {
-				Names.open(m).invoke(null, args);
-				return;
-			} catch (InvocationTargetException e) {
-				throw Names.unchecked(e.getCause());
-			}
+		try {
+			function.invoke(null, args);
+		} catch (InvocationTargetException e) {
+			throw Names.unchecked(e.getCause());
 		}
-		throw new BridgeError(Names.MISSING, type.getName() + "." + method + " doesn't take " + String.join(", ", words) + ".");
+	}
+
+	private String[] words() {
+		return game.names().get("screenshot.args").split(",");
+	}
+
+	private Method function() {
+		String[] words = words();
+		Class<?>[] given = new Class<?>[words.length];
+		for (int i = 0; i < words.length; i++) given[i] = type(words[i]);
+
+		String owner = game.names().get("screenshot.class");
+		String name = game.names().get("screenshot.method");
+		try {
+			Class<?> type = Class.forName(owner, false, game.client().getClass().getClassLoader());
+			for (Method m : type.getMethods()) {
+				if (m.getName().equals(name) && fits(m.getParameterTypes(), given)) return Names.open(m);
+			}
+		} catch (ClassNotFoundException e) {
+			throw new BridgeError(Names.MISSING, "There is no " + owner + " in this game.");
+		}
+		throw new BridgeError(Names.MISSING, owner + "." + name + " doesn't take " + String.join(", ", words) + ".");
+	}
+
+	private Class<?> type(String word) {
+		switch (word) {
+			case "folder": return File.class;
+			case "name": return String.class;
+			case "width": case "height": case "one": return int.class;
+			case "callback": return Consumer.class;
+			case "target": return game.names().check(game.client().getClass(), "screenshot.target");
+			default: throw new BridgeError(Names.MISSING, "Unknown word in screenshot.args: " + word);
+		}
 	}
 
 	private Object argument(String word, String name, int[] size) {
@@ -109,19 +139,18 @@ public final class Screenshots {
 			case "height": return size[1];
 			case "one": return 1;
 			case "callback": return (Consumer<Object>) message -> {};
-			case "target": {
+			default: {
 				Object target = game.names().follow(game.client(), "screenshot.target");
 				if (target == null) throw failed("The game has drawn nothing yet.");
 				return target;
 			}
-			default: throw new BridgeError(Names.MISSING, "Unknown word in screenshot.args: " + word);
 		}
 	}
 
-	private static boolean fits(Class<?>[] types, Object[] args) {
-		if (types.length != args.length) return false;
-		for (int i = 0; i < types.length; i++) {
-			if (types[i] == int.class ? !(args[i] instanceof Integer) : !types[i].isInstance(args[i])) return false;
+	private static boolean fits(Class<?>[] wanted, Class<?>[] given) {
+		if (wanted.length != given.length) return false;
+		for (int i = 0; i < wanted.length; i++) {
+			if (!wanted[i].isAssignableFrom(given[i])) return false;
 		}
 		return true;
 	}

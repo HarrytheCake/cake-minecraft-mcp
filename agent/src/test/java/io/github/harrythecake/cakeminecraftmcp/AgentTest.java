@@ -81,7 +81,7 @@ class AgentTest {
 		assertTrue(Math.abs(System.currentTimeMillis() - (Double) game.get("started_ms")) < 30_000);
 		int port = ((Double) game.get("port")).intValue();
 
-		assertEquals("{state=title, screen=TitleScreen, singleplayer=false}", call(port, "status").get("result").toString());
+		assertEquals("{state=title, screen=TitleScreen, singleplayer=false, not_available=[]}", call(port, "status").get("result").toString());
 		assertEquals("{width=854, height=480}", call(port, "window").get("result").toString().replace(".0", ""));
 		assertEquals("{before={state=title, screen=TitleScreen, singleplayer=false}, after={state=menu, screen=OptionsScreen, singleplayer=false}}",
 				call(port, "click", "{\"x\":10,\"y\":20}").get("result").toString());

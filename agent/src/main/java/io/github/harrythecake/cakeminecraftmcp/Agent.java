@@ -105,8 +105,9 @@ public final class Agent {
 	private static Map<String, BridgeServer.Operation> operations(Game game, String gameId, Hooks hooks) {
 		Map<String, BridgeServer.Operation> operations = new HashMap<>();
 		operations.put("status", args -> game.status());
+		game.needs("stop", () -> game.names().check(game.client().getClass(), "client.stop"));
 		operations.put("stop", args -> {
-			game.status(); // a frozen game must report an error here, not a false "ok"
+			game.require("stop"); // on the main thread: a frozen game must report an error here, not a false "ok"
 			daemon("cake-minecraft-mcp stop", () -> {
 				Thread.sleep(200); // let the reply go out first
 				game.stop();
@@ -117,7 +118,11 @@ public final class Agent {
 		new ClickOperations(game, clicker).addTo(operations);
 		// the game's folder is its working directory in every dev run
 		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), gameId);
-		operations.put("screenshot", args -> screenshots.take());
+		game.needs("screenshot", screenshots::check);
+		operations.put("screenshot", args -> {
+			game.require("screenshot");
+			return screenshots.take();
+		});
 		return operations;
 	}
 

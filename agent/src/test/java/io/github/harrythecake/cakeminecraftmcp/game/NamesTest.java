@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -70,6 +73,31 @@ class NamesTest {
 		assertEquals("NOT_ON_THIS_VERSION", e.code());
 		assertTrue(e.getMessage().contains("client.level") && e.getMessage().contains("1.20.4"), e.getMessage());
 		assertEquals("NOT_ON_THIS_VERSION", code(() -> old.get("nothing")));
+	}
+
+	/** The names of 1.20.4 with one of them changed, or removed if the value is null. */
+	static Names changed(String key, String value) {
+		Properties names = new Properties();
+		try (InputStream in = NamesTest.class.getResourceAsStream("/names/1.20.4-mojang.properties")) {
+			names.load(in);
+		} catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
+		if (value == null) names.remove(key);
+		else names.setProperty(key, value);
+		return new Names("1.20.4", names);
+	}
+
+	@Test
+	void checksAPathWithoutRunningIt() {
+		assertEquals(String.class, recent.check(Client.class, "client.screen"));
+		assertEquals(String.class, old.check(Client.class, "client.overlay")); // calling it would fail
+		assertEquals(int.class, changed("a", "hidden").check(Client.class, "a"));
+		BridgeError e = assertThrows(BridgeError.class, () -> old.check(Client.class, "client.level"));
+		assertEquals("NOT_ON_THIS_VERSION", e.code());
+		assertTrue(e.getMessage().contains("client.level") && e.getMessage().contains("1.20.4"), e.getMessage());
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> changed("a", "gui.nothing()").check(Client.class, "a")));
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> old.check(Client.class, "nothing")));
 	}
 
 	@Test

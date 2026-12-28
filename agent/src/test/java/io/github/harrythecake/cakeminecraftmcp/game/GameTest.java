@@ -1,10 +1,15 @@
 package io.github.harrythecake.cakeminecraftmcp.game;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import net.minecraft.client.Minecraft;
 import org.junit.jupiter.api.AfterEach;
@@ -68,6 +73,54 @@ class GameTest {
 	void anotherScreenIsAMenu() {
 		client.screen = new Minecraft.OptionsScreen();
 		assertEquals("menu", game.status().get("state"));
+	}
+
+	Game with(String key, String value) {
+		return new Game(NamesTest.changed(key, value), client, 200);
+	}
+
+	@Test
+	void aMissingNameSwitchesOffOnlyItsOperation() {
+		client.screen = new Minecraft.TitleScreen();
+		for (String value : new String[] {null, "gone()"}) {
+			Game broken = with("client.stop", value);
+			broken.needs("stop", () -> broken.names().check(Minecraft.class, "client.stop"));
+			broken.needs("other", () -> { });
+			assertEquals("title", broken.status().get("state"));
+			List<?> missing = (List<?>) broken.status().get("not_available");
+			assertEquals(1, missing.size());
+			assertEquals("stop", ((Map<?, ?>) missing.get(0)).get("operation"));
+			assertTrue(((Map<?, ?>) missing.get(0)).get("why").toString().contains("client.stop"), missing.toString());
+			broken.require("other");
+			BridgeError e = assertThrows(BridgeError.class, () -> broken.require("stop"));
+			assertEquals("NOT_ON_THIS_VERSION", e.code());
+			assertTrue(e.getMessage().contains("client.stop"), e.getMessage());
+		}
+	}
+
+	@Test
+	void nothingMissingIsAnEmptyList() {
+		assertEquals(Collections.emptyList(), game.status().get("not_available"));
+		assertFalse(game.onMainThread(game::statusNow).containsKey("not_available"));
+	}
+
+	@Test
+	void aStatusThatNeedsAMissingNameIsUnknown() {
+		assertEquals("unknown", with("client.screen", null).status().get("state"));
+		assertNull(with("client.screen", null).status().get("screen"));
+		assertNull(with("client.singleplayer", "gone()").status().get("singleplayer"));
+
+		client.screen = new Minecraft.OptionsScreen(); // may be the menu of an open world
+		assertEquals("unknown", with("client.level", "gone").status().get("state"));
+		assertEquals("OptionsScreen", with("client.level", "gone").status().get("screen"));
+
+		client.screen = new Minecraft.TitleScreen();
+		assertEquals("title", with("client.level", "gone").status().get("state"));
+		assertEquals("title", with("client.overlay", null).status().get("state")); // 1.12.2 has none
+		assertEquals("unknown", with("client.overlay", "gone()").status().get("state")); // may still be loading
+
+		client.level = new Object();
+		assertEquals("in_world", with("client.screen", null).status().get("state"));
 	}
 
 	@Test

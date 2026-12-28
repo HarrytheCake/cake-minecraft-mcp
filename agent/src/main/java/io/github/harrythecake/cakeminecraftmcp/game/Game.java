@@ -3,7 +3,9 @@ package io.github.harrythecake.cakeminecraftmcp.game;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -19,6 +21,9 @@ public final class Game {
 	private final Object client;
 	private final Method run;
 	private final long limitMs;
+	private final Map<String, Runnable> needs = new LinkedHashMap<>();
+	/** Operation → why it can't work on this version. Main thread only; null until the first question. */
+	private Map<String, String> missing;
 
 	public Game(Names names, Object client) {
 		this(names, client, LIMIT_MS);
@@ -67,29 +72,83 @@ public final class Game {
 		}
 	}
 
-	public Map<String, Object> status() {
-		return onMainThread(this::statusNow);
+	/** The check throws {@link Names#MISSING} if this version lacks a name the operation needs. Before the first request only. */
+	public void needs(String operation, Runnable check) {
+		needs.put(operation, check);
 	}
 
-	/** Only on the main thread. */
+	/** Throws if this version lacks a name the operation needs. */
+	public void require(String operation) {
+		String why = onMainThread(() -> missing().get(operation));
+		if (why != null) throw new BridgeError(Names.MISSING, why);
+	}
+
+	/** Checked on the main thread, because it can load classes of the game. */
+	private Map<String, String> missing() {
+		if (missing == null) {
+			Map<String, String> found = new LinkedHashMap<>();
+			needs.forEach((operation, check) -> {
+				String why = whyMissing(check);
+				if (why != null) found.put(operation, why);
+			});
+			missing = found;
+		}
+		return missing;
+	}
+
+	private static String whyMissing(Runnable check) {
+		try {
+			check.run();
+			return null;
+		} catch (BridgeError e) {
+			if (!Names.MISSING.equals(e.code())) throw e;
+			return e.getMessage();
+		}
+	}
+
+	private boolean fits(String key) {
+		return whyMissing(() -> names.check(client.getClass(), key)) == null;
+	}
+
+	public Map<String, Object> status() {
+		return onMainThread(() -> {
+			Map<String, Object> status = statusNow();
+			List<Map<String, Object>> list = new ArrayList<>();
+			missing().forEach((operation, why) -> {
+				Map<String, Object> entry = new LinkedHashMap<>();
+				entry.put("operation", operation);
+				entry.put("why", why);
+				list.add(entry);
+			});
+			status.put("not_available", list);
+			return status;
+		});
+	}
+
+	/** Only on the main thread. A value whose name is missing is null, and the state "unknown" if it depends on that. */
 	public Map<String, Object> statusNow() {
-		Object overlay = names.has("client.overlay") ? names.follow(client, "client.overlay") : null;
-		Object level = names.follow(client, "client.level");
-		Object screen = names.follow(client, "client.screen");
+		boolean hasOverlay = names.has("client.overlay"); // older versions have none
+		boolean knowsOverlay = !hasOverlay || fits("client.overlay");
+		boolean knowsLevel = fits("client.level");
+		boolean knowsScreen = fits("client.screen");
+		Object overlay = hasOverlay && knowsOverlay ? names.follow(client, "client.overlay") : null;
+		Object level = knowsLevel ? names.follow(client, "client.level") : null;
+		Object screen = knowsScreen ? names.follow(client, "client.screen") : null;
 		String screenName = screen == null ? null : simpleName(screen.getClass());
 
-		Map<String, Object> status = new LinkedHashMap<>();
-		status.put("state", state(overlay, level, screenName));
-		status.put("screen", screenName);
-		status.put("singleplayer", names.follow(client, "client.singleplayer"));
-		return status;
-	}
+		String state;
+		if (overlay != null) state = "starting";
+		else if (!knowsOverlay) state = "unknown";
+		else if (level != null) state = "in_world";
+		else if ("TitleScreen".equals(screenName) || "GuiMainMenu".equals(screenName)) state = "title";
+		else if (!knowsLevel || !knowsScreen) state = "unknown";
+		else state = screen == null ? "starting" : "menu";
 
-	private static String state(Object overlay, Object level, String screen) {
-		if (overlay != null) return "starting";
-		if (level != null) return "in_world";
-		if (screen == null) return "starting";
-		return screen.equals("TitleScreen") || screen.equals("GuiMainMenu") ? "title" : "menu";
+		Map<String, Object> status = new LinkedHashMap<>();
+		status.put("state", state);
+		status.put("screen", screenName);
+		status.put("singleplayer", fits("client.singleplayer") ? names.follow(client, "client.singleplayer") : null);
+		return status;
 	}
 
 	/** Class.getSimpleName fails on some generated classes, and is empty for anonymous ones. */

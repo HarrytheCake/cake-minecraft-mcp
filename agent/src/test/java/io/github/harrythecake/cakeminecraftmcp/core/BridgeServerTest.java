@@ -40,6 +40,7 @@ class BridgeServerTest {
 			m.put("state", "title");
 			m.put("screen", "TitleScreen");
 			m.put("singleplayer", false);
+			m.put("not_available", Collections.emptyList());
 			return m;
 		});
 		ops.put("refuse", args -> { throw new BridgeError("NOT_IN_WORLD", "Open a world first."); });
