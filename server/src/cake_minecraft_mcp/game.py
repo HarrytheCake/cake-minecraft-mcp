@@ -9,6 +9,7 @@ from . import client
 from .client import BridgeError, ConnectionLost
 from .files import remove
 from .gamelog import NewErrors
+from .latestlog import LatestLog
 from .profile import Profile
 from .slots import Slots
 from .system import end_own_console, end_process, is_same_process, process_started_ms, watch_process
@@ -34,6 +35,11 @@ class GameHandle:
         self.phase = 'starting'  # then 'running', and 'ended' once everything is free again; 'foreign' if it isn't ours
         self.cancel = threading.Event()  # for the start only
         self.errors = NewErrors(folder / 'gradle.log')  # has the game's output, and unlike latest.log only this game's
+        self.log = LatestLog(profile.run_dir / 'logs/latest.log')
+        self.acting = threading.Lock()  # one action after the other
+        self.action_position = 0  # where the log was before the last one
+        self.reading_chat = threading.Lock()
+        self.chat_position = 0  # where the last reading of the chat ended
         self.exit_code: int | None = None  # the game's own; None while it runs or if nobody could read it
         self._call = lambda port, operation, args, limit_s: client.call(port, token, operation, args, limit_s)  # keeps the token out of vars()
         self._port = 0
@@ -82,13 +88,16 @@ class GameHandle:
     def identity(self) -> list[int]:
         return [self.pid, self._started_ms]
 
+    def check_running(self) -> None:
+        if not self.running():
+            self.finish()
+            raise self.end_error()
+
     def call(self, operation: str, **args) -> dict:
         return self._ask(operation, args)
 
     def _ask(self, operation: str, args: dict, limit_s: float = 30) -> dict:
-        if not self.running():
-            self.finish()
-            raise self.end_error()
+        self.check_running()
         try:
             return self._call(self._port, operation, args, limit_s)
         except BridgeError as e:
@@ -114,7 +123,7 @@ class GameHandle:
         self._world_open = True  # until the game says otherwise: the author may have opened one since the last answer
         status = self._ask('status', {}, limit_s)
         self._state = status.get('state')
-        self._world_open = self._state in ('in_world', 'unknown') or status.get('singleplayer') is not False
+        self._world_open = self._state in ('in_world', 'loading_world', 'unknown') or status.get('singleplayer') is not False
         for missing in status.get('not_available', []):
             if missing['operation'] == 'stop':
                 self.cannot_stop = missing['why']

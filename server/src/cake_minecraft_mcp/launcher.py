@@ -2,10 +2,11 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .session import create_session, read_answer
 from .slots import Slots
 from .system import (command_line, end_process, free_memory, is_same_process, process_started_ms, send_new_windows_back,
                      start_in_own_console)
+from .worldcopy import WORLD, copy_world
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
@@ -25,6 +27,25 @@ MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
 LOADING_GB = 3  # what a game that is still loading will take soon
 WINDOW_WATCH_S = 0.02  # how long a new window may cover the author's
 CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
+WORLD_WAIT_S = 20  # the title may show for a moment before the world loads; a question to the player stays
+
+
+def check_quick_play(version: str) -> None:
+    number = re.match(r'(\d+)\.(\d+)', version)
+    if not number or tuple(map(int, number.groups())) < (1, 20):
+        raise BridgeError('NOT_ON_THIS_VERSION', f'Minecraft {version} can\'t start with a world; 1.20 and newer can. Start '
+                                                 f'without open_world.')
+
+
+def check_jvm_args(profile: Profile, args: Sequence[str]) -> None:
+    for arg in args:
+        if '"' in arg or not arg.isascii() or not arg.isprintable():  # Java on Windows would split or change these
+            raise BridgeError('JVM_ARG_REFUSED', f'{arg[:200]} can\'t be passed on unchanged: use only ASCII characters, without " '
+                                                 f'or line breaks.')
+        if not arg.startswith(profile.allowed_jvm_args):
+            allowed = ', '.join(profile.allowed_jvm_args) or 'none'
+            raise BridgeError('JVM_ARG_REFUSED', f'The profile {profile.name} doesn\'t allow {arg[:200]}. Allowed beginnings: '
+                                                 f'{allowed}. Only the author can change `allowed_jvm_args` in the profile.')
 
 
 @contextmanager
@@ -61,27 +82,33 @@ class Launcher:
         self._foreign: list[tuple[GameHandle, list]] = []
 
     def start(self, profile: Profile, cancel: threading.Event | None = None,
-              created: Callable[[GameHandle], None] = lambda game: None) -> GameHandle:
+              created: Callable[[GameHandle], None] = lambda game: None, *, open_world: bool = False,
+              jvm_args: Sequence[str] = ()) -> GameHandle:
         """Starts the game and returns once it shows a screen, or when the time is up if it can't tell whether it does.
 
-        `created` gets it as soon as it has an ID.
+        `created` gets it as soon as it has an ID. With `open_world` it returns once a copy of the template world is open.
         """
+        check_jvm_args(profile, jvm_args)
+        if open_world:
+            check_quick_play(profile.mc_version)
         if not self.agent_jar.is_file():
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
             raise BridgeError('BAD_PROFILE', f'{profile.name}: the project folder does not exist.')
         command = self._command(profile)
+        cancel = cancel or threading.Event()
+        extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if open_world else []}
         self.tidy()
         with self._preparing:
             lock, slots = self._reserve(profile)
             self._loading += 1
         try:
-            game = self._run(profile, command, lock, slots)
+            game = self._run(profile, command, extra, lock, slots, cancel if open_world else None)
             try:
-                game.cancel = cancel or game.cancel
+                game.cancel = cancel
                 created(game)
                 with quiet_windows(game):
-                    self._wait_until_ready(game)
+                    self._wait_until_ready(game, open_world)
                 game.phase = 'running'
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
@@ -144,15 +171,19 @@ class Launcher:
                 raise BridgeError(e.code, f'{e.message} From an earlier session still running: {games}.') from None
             raise
 
-    def _run(self, profile: Profile, command: list[str], lock: Path, slots: Slots) -> GameHandle:
+    def _run(self, profile: Profile, command: list[str], extra: dict, lock: Path, slots: Slots,
+             copying: threading.Event | None) -> GameHandle:
+        """`copying` cancels the copy of the template world; without it, there is none."""
         log = None
         try:
             prepare_run_folder(profile.run_dir)
+            if copying:
+                copy_world(profile.world, profile.run_dir, copying)
             game_id, folder, token = create_session(self.home, profile)
             log = (folder / 'gradle.log').open('wb')
             started_at = time.time()
             try:
-                build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder),
+                build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder, extra),
                                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             except FileNotFoundError:
                 raise BridgeError('BAD_PROFILE', f'{profile.name}: {profile.gradle[0]} was not found in the project.') from None
@@ -206,12 +237,13 @@ class Launcher:
         except ValueError as e:
             raise BridgeError('BAD_PROFILE', f'{profile.name}: {e}.') from None
 
-    def _environment(self, profile: Profile, folder: Path) -> dict[str, str]:
+    def _environment(self, profile: Profile, folder: Path, extra: dict) -> dict[str, str]:
         return dict(os.environ) | {
             'JAVA_HOME': str(profile.gradle_java),
             'CAKE_MINECRAFT_MCP_TASK': profile.task,
             'CAKE_MINECRAFT_MCP_AGENT': str(self.agent_jar),
             'CAKE_MINECRAFT_MCP_SESSION': str(folder.resolve()),
+            'CAKE_MINECRAFT_MCP_RUN': json.dumps(extra),
         }
 
     def _locks(self) -> list[Path]:
@@ -294,8 +326,9 @@ class Launcher:
                 return pid
         return None
 
-    def _wait_until_ready(self, game: GameHandle) -> None:
+    def _wait_until_ready(self, game: GameHandle, open_world: bool) -> None:
         self._note(game)
+        waits_at, waits_since = None, 0.0  # the screen that shows instead of the world
         limit_s = game.profile.start_timeout_s
         end, crashed_at = time.monotonic() + limit_s, None
         while time.monotonic() < end:
@@ -319,17 +352,27 @@ class Launcher:
                 crashed_at = crashed_at or time.monotonic()
                 if time.monotonic() - crashed_at > CRASH_WINDOW_S:
                     raise crash_error(game.game_id, report, ' while loading')
-            elif game.pid and self._shows_a_screen(game):
-                return
+            elif game.pid:
+                status = self._status_if_any(game)
+                if status.get('state') in ({'in_world'} if open_world else READY):
+                    return
+                screen = status.get('screen') if status.get('state') in READY else None
+                if screen != waits_at:
+                    waits_at, waits_since = screen, time.monotonic()
+                elif screen and open_world and time.monotonic() - waits_since > WORLD_WAIT_S:
+                    raise BridgeError('WORLD_NOT_OPENED', f'The game has shown {screen} for {WORLD_WAIT_S} s instead of the world. '
+                                                          f'Start without open_world and use mc_screen to see what it asks, or '
+                                                          f'ask the author to open the template world once in this version.')
             game.cancel.wait(0.25)
         if not game.state_unknown:
             raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
 
     @staticmethod
-    def _shows_a_screen(game: GameHandle) -> bool:
+    def _status_if_any(game: GameHandle) -> dict:
+        """Empty while the game is busy, or if it ended just now."""
         try:
-            return game.ask_status()['state'] in READY
+            return game.ask_status()
         except BridgeError as e:
-            if e.code not in ('GAME_NOT_RESPONDING', 'NOT_RUNNING', 'GAME_CRASHED'):  # busy, or ended just now
+            if e.code not in ('GAME_NOT_RESPONDING', 'NOT_RUNNING', 'GAME_CRASHED'):
                 raise
-            return False
+            return {}

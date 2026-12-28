@@ -12,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,13 +45,13 @@ class GameTest {
 	@Test
 	void overlayMeansStarting() {
 		client.overlay = new Object();
-		client.level = new Object();
+		client.level = new ClientLevel();
 		assertEquals("starting", game.status().get("state"));
 	}
 
 	@Test
 	void levelMeansInWorld() {
-		client.level = new Object();
+		client.level = new ClientLevel();
 		client.screen = new Minecraft.OptionsScreen();
 		client.singleplayer = true;
 		assertEquals("in_world", game.status().get("state"));
@@ -73,6 +76,68 @@ class GameTest {
 	void anotherScreenIsAMenu() {
 		client.screen = new Minecraft.OptionsScreen();
 		assertEquals("menu", game.status().get("state"));
+	}
+
+	@Test
+	void aLoadingScreenComesBeforeTheWorld() {
+		client.screen = new LevelLoadingScreen() {}; // a mod's own version of it
+		assertEquals("loading_world", game.status().get("state"));
+		client.level = new ClientLevel();
+		assertEquals("loading_world", game.status().get("state"));
+		client.overlay = new Object();
+		assertEquals("starting", game.status().get("state"));
+	}
+
+	@Test
+	void aVersionWithoutLoadingScreensInItsNamesReportsNone() {
+		client.screen = new LevelLoadingScreen();
+		assertEquals("menu", with("client.loading_screens", null).status().get("state"));
+		client.level = new ClientLevel();
+		assertEquals("in_world", with("client.loading_screens", null).status().get("state"));
+	}
+
+	@Test
+	void theTimeOfTheWorld() {
+		assertNull(game.status().get("tick"));
+		client.level = new ClientLevel();
+		client.level.time = 1234;
+		assertEquals(1234L, game.status().get("tick"));
+		assertNull(with("client.tick", null).status().get("tick"));
+	}
+
+	@Test
+	void onlyAWorldWithoutItsServerIsMultiplayer() {
+		assertEquals(false, game.status().get("multiplayer"));
+		client.level = new ClientLevel();
+		assertEquals(true, game.status().get("multiplayer"));
+		client.singleplayer = true;
+		assertEquals(false, game.status().get("multiplayer"));
+		assertNull(with("client.singleplayer", null).status().get("multiplayer"));
+		assertNull(with("client.level", null).status().get("multiplayer"));
+	}
+
+	@Test
+	void actionsAreRefusedOnAServerAndIfNobodyCanTell() {
+		boolean[] ran = {false};
+		client.level = new ClientLevel();
+		for (Game refusing : new Game[] {game, with("client.singleplayer", null), with("client.level", "gone")}) {
+			assertEquals("MULTIPLAYER_REFUSED", assertThrows(BridgeError.class, () -> refusing.act(() -> ran[0] = true)).code());
+		}
+		assertFalse(ran[0]);
+		client.singleplayer = true;
+		assertEquals("done", game.act(() -> "done"));
+	}
+
+	@Test
+	void laterRunsAfterWhatIsAlreadyWaiting() {
+		StringBuilder order = new StringBuilder();
+		game.onMainThread(() -> {
+			client.execute(() -> order.append("a"));
+			game.later(() -> order.append("b"));
+			return order.append("-");
+		});
+		game.onMainThread(() -> null);
+		assertEquals("-ab", order.toString());
 	}
 
 	Game with(String key, String value) {
@@ -119,7 +184,7 @@ class GameTest {
 		assertEquals("title", with("client.overlay", null).status().get("state")); // 1.12.2 has none
 		assertEquals("unknown", with("client.overlay", "gone()").status().get("state")); // may still be loading
 
-		client.level = new Object();
+		client.level = new ClientLevel();
 		assertEquals("in_world", with("client.screen", null).status().get("state"));
 	}
 
@@ -135,6 +200,77 @@ class GameTest {
 		});
 		assertEquals("GAME_NOT_RESPONDING", assertThrows(BridgeError.class, game::status).code());
 		thaw.countDown();
+	}
+
+	/** Holds the main thread, and then forgets everything that came meanwhile. */
+	void forgetAfter(long ms) {
+		client.execute(() -> {
+			try {
+				Thread.sleep(ms);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			client.dropAllTasks();
+		});
+	}
+
+	@Test
+	void aQuestionIsAskedAgainIfTheGameForgetsIt() {
+		int[] ran = {0};
+		forgetAfter(20);
+		assertEquals("answer", game.onMainThread(() -> {
+			ran[0]++;
+			return "answer";
+		}));
+		forgetAfter(20);
+		assertEquals("starting", game.status().get("state"));
+		game.onMainThread(() -> null);
+		assertEquals(1, ran[0]);
+	}
+
+	/** By then the game may show something else, and a click would hit that. */
+	@Test
+	void anActionIsNotRepeatedIfTheGameForgetsIt() {
+		boolean[] ran = {false};
+		forgetAfter(20);
+		assertEquals("GAME_NOT_RESPONDING", assertThrows(BridgeError.class, () -> game.act(() -> ran[0] = true)).code());
+		game.onMainThread(() -> null);
+		assertFalse(ran[0]);
+	}
+
+	@Test
+	void workThatHasBegunIsReportedAsSuch() {
+		CountDownLatch thaw = new CountDownLatch(1);
+		BridgeError e = assertThrows(BridgeError.class, () -> game.act(() -> {
+			thaw.await();
+			return null;
+		}));
+		thaw.countDown();
+		assertEquals("GAME_NOT_RESPONDING", e.code());
+		assertTrue(e.getMessage().contains("began"), e.getMessage());
+	}
+
+	@Test
+	void aClassBrokenByAModSwitchesOffOnlyItsOperation() {
+		client.screen = new Minecraft.TitleScreen();
+		Game broken = with("slot.class", "broken.Broken");
+		broken.needs("screen", () -> broken.type("slot.class"));
+		broken.needs("command", () -> {
+			throw new RuntimeException("Mixin transformation failed", new IllegalStateException("somemod.mixins.json:SlotMixin"));
+		});
+		Map<String, Object> status = broken.status();
+		assertEquals("title", status.get("state"));
+		String missing = status.get("not_available").toString();
+		assertTrue(missing.contains("broken.Broken") && missing.contains("ClassFormatError"), missing);
+		assertTrue(missing.contains("somemod.mixins.json:SlotMixin"), missing);
+	}
+
+	@Test
+	void aServerThatSetsItsClientUpAgainIsStillAServer() {
+		client.screen = new ServerReconfigScreen();
+		assertEquals(true, game.status().get("multiplayer"));
+		client.singleplayer = true;
+		assertEquals(false, game.status().get("multiplayer"));
 	}
 
 	@Test

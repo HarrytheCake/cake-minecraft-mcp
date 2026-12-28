@@ -158,6 +158,55 @@ class InputTransformerTest {
 		assertFalse(clicker.pending());
 	}
 
+	/** Screens ask GLFW for Shift and Ctrl themselves, others look at the callback's modifier bits. */
+	@Test
+	void modifierKeysAreHeldOnlyForTheClick() throws Exception {
+		for (boolean ignore : new boolean[] {false, true}) {
+			options(false, ignore);
+			Library glfw = new Library("org.lwjgl.glfw.");
+			glfw.loadClass(GLFW).getField("pressed").setInt(null, 65); // the author holds A
+			List<String> seen = new ArrayList<>();
+			String none = ignore ? "" : "65 ";
+			Class<?> type = glfw.loadClass("org.lwjgl.glfw.GLFWMouseButtonCallbackI");
+			glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, proxy(glfw, glfw.loadClass("org.lwjgl.glfw.GLFWCursorPosCallbackI"), args -> {}));
+			glfw.call(GLFW, "glfwSetMouseButtonCallback", 7L, proxy(glfw, type, args -> seen.add(args[3] + ": " + keys(glfw))));
+			Clicker clicker = Clicker.of(hooks);
+			assertEquals(none, keys(glfw));
+			clicker.click(1, 2, 0, Clicker.SHIFT);
+			assertEquals(none + "340 344 ", keys(glfw)); // the game may look later: until release
+			clicker.release();
+			assertEquals(none, keys(glfw));
+			clicker.click(1, 2, 0, Clicker.CTRL);
+			clicker.release();
+			clicker.click(1, 2, 0, Clicker.SHIFT | Clicker.CTRL);
+			clicker.release();
+			clicker.click(1, 2, 0);
+			assertEquals(Arrays.asList("1: " + none + "340 344 ", "1: " + none + "340 344 ", "2: " + none + "341 345 ", "2: " + none + "341 345 ",
+					"3: " + none + "340 341 344 345 ", "3: " + none + "340 341 344 345 ", "0: " + none, "0: " + none), seen);
+		}
+	}
+
+	static String keys(Library glfw) throws Exception {
+		StringBuilder held = new StringBuilder();
+		for (int key = 0; key < 400; key++) {
+			if ((Integer) glfw.call(GLFW, "glfwGetKey", 7L, key) == 1) held.append(key).append(' ');
+		}
+		return held.toString();
+	}
+
+	@Test
+	void theOtherLibrariesRefuseModifierKeysBeforeAnythingIsClicked() throws Exception {
+		for (Library library : new Library[] {sdl, lwjgl2}) {
+			hooks = new Hooks(false, false);
+			hooks.install();
+			Clicker clicker = clicker(library);
+			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.click(1, 2, 0, Clicker.SHIFT)).code());
+			assertFalse(clicker.pending());
+			clicker.click(1, 2, 0, 0);
+			assertTrue(clicker.pending());
+		}
+	}
+
 	@Test
 	void glfwKeepsTheMouseFree() throws Exception {
 		glfw.call(GLFW, "glfwSetInputMode", 7L, 0x33001, 0x34003);

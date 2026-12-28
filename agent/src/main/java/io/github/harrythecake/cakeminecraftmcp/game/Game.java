@@ -5,6 +5,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeoutException;
 /** The running game, reached through a names file. */
 public final class Game {
 	private static final long LIMIT_MS = 10_000;
+	private static final long REPEAT_MS = 250;
 
 	private final Names names;
 	private final Object client;
@@ -30,7 +32,7 @@ public final class Game {
 		this(names, client, LIMIT_MS);
 	}
 
-	Game(Names names, Object client, long limitMs) {
+	public Game(Names names, Object client, long limitMs) {
 		this.names = names;
 		this.client = client;
 		this.limitMs = limitMs;
@@ -53,16 +55,39 @@ public final class Game {
 		return names;
 	}
 
-	/** Runs the work on the game's main thread and waits. Work that is too late is cancelled, never done afterwards. */
+	/**
+	 * Runs the work once on the game's main thread and waits. Work that is too late is cancelled, never done afterwards.
+	 * A game that leaves a world forgets the tasks that wait, so the work is handed in again until it has run.
+	 */
 	public <T> T onMainThread(Callable<T> work) {
-		FutureTask<T> task = new FutureTask<>(work);
+		return onMainThread(work, Math.min(REPEAT_MS, limitMs / 4));
+	}
+
+	private <T> T onMainThread(Callable<T> work, long repeatMs) {
+		boolean[] began = {false};
+		FutureTask<T> task = new FutureTask<>(() -> {
+			synchronized (began) {
+				began[0] = true;
+			}
+			return work.call();
+		});
+		long end = System.nanoTime() + limitMs * 1_000_000;
 		try {
-			run.invoke(client, task);
-			return task.get(limitMs, TimeUnit.MILLISECONDS);
-		} catch (TimeoutException e) {
-			task.cancel(false);
-			throw new BridgeError("GAME_NOT_RESPONDING", "The game's main thread didn't answer within " + limitMs
-					+ " ms. It may be loading or frozen.");
+			while (true) {
+				run.invoke(client, task); // a FutureTask runs only the first time
+				long leftMs = Math.max(0, (end - System.nanoTime()) / 1_000_000);
+				try {
+					return task.get(Math.min(repeatMs, leftMs), TimeUnit.MILLISECONDS);
+				} catch (TimeoutException e) {
+					if (leftMs > repeatMs) continue;
+					task.cancel(false);
+					synchronized (began) {
+						throw new BridgeError("GAME_NOT_RESPONDING", began[0]
+								? "The game's main thread began this but didn't finish within " + limitMs + " ms. It may still happen, so look before you repeat it."
+								: "The game's main thread didn't answer within " + limitMs + " ms. It may be loading or frozen.");
+					}
+				}
+			}
 		} catch (ExecutionException | InvocationTargetException e) {
 			throw Names.unchecked(e.getCause());
 		} catch (IllegalAccessException e) {
@@ -70,6 +95,44 @@ public final class Game {
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new BridgeError("GAME_NOT_RESPONDING", "The bridge is closing.");
+		}
+	}
+
+	/**
+	 * Like {@link #onMainThread}, but not in a multiplayer world: there, automated play can break the server's rules. If the
+	 * game forgets the work, it isn't handed in again, because by then it could hit something else.
+	 */
+	public <T> T act(Callable<T> work) {
+		return onMainThread(() -> {
+			Boolean multiplayer = multiplayer();
+			if (multiplayer == null) {
+				throw new BridgeError("MULTIPLAYER_REFUSED", "The bridge can't tell whether this is a multiplayer world, so it does nothing here.");
+			}
+			if (multiplayer) throw new BridgeError("MULTIPLAYER_REFUSED", "The game is on a multiplayer server. The bridge only acts in singleplayer.");
+			return work.call();
+		}, limitMs);
+	}
+
+	/** Runs the work after everything the main thread already has to do. Doesn't wait, and is never cancelled. */
+	public void later(Runnable work) {
+		try {
+			run.invoke(client, work);
+		} catch (InvocationTargetException e) {
+			throw Names.unchecked(e.getCause());
+		} catch (IllegalAccessException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** The class of the game stored under the key. Loads it, but runs nothing of it. */
+	public Class<?> type(String key) {
+		String name = names.get(key);
+		try {
+			return Class.forName(name, false, client.getClass().getClassLoader());
+		} catch (ClassNotFoundException e) {
+			throw new BridgeError(Names.MISSING, "There is no " + name + " in this game.");
+		} catch (RuntimeException | LinkageError e) {
+			throw new BridgeError(Names.MISSING, "The game can't load its class " + name + ", perhaps because of a mod: " + reasons(e));
 		}
 	}
 
@@ -104,7 +167,21 @@ public final class Game {
 		} catch (BridgeError e) {
 			if (!Names.MISSING.equals(e.code())) throw e;
 			return e.getMessage();
+		} catch (RuntimeException | LinkageError e) { // a class of the game that a mod broke; the rest may still work
+			return "Something in the game is broken, perhaps by a mod: " + reasons(e);
 		}
+	}
+
+	/** The error and its causes: with mixins, only the last one names the mod. */
+	private static String reasons(Throwable error) {
+		StringBuilder text = new StringBuilder();
+		int depth = 0;
+		for (Throwable t = error; t != null && depth++ < 5; t = t.getCause()) {
+			String message = String.valueOf(t.getMessage());
+			text.append(depth == 1 ? "" : " <- ").append(t.getClass().getSimpleName()).append(": ")
+					.append(message, 0, Math.min(300, message.length()));
+		}
+		return text.toString();
 	}
 
 	private boolean fits(String key) {
@@ -126,6 +203,47 @@ public final class Game {
 		});
 	}
 
+	/** The current screen, or null. Main thread only. */
+	Object screen() {
+		return names.follow(client, "client.screen");
+	}
+
+	/** Width and height in GUI coordinates. Main thread only. */
+	public int[] guiSize() {
+		return new int[] {(Integer) names.follow(client, "client.gui_width"), (Integer) names.follow(client, "client.gui_height")};
+	}
+
+	/** While the game loads its resources, it ignores clicks and keys. Main thread only. */
+	public void refuseWhileLoading() {
+		if (names.has("client.overlay") && names.follow(client, "client.overlay") != null) {
+			throw new BridgeError("GAME_LOADING", "The game is loading and ignores clicks and keys. Try again when status no longer says starting.");
+		}
+	}
+
+	/** False without a world. Null if the bridge can't tell. Main thread only. */
+	private Boolean multiplayer() {
+		try {
+			if (names.follow(client, "client.level") == null && !shows("client.server_screens")) return false;
+			return !(Boolean) names.follow(client, "client.singleplayer");
+		} catch (RuntimeException e) { // a missing name, or something a mod broke
+			return null;
+		}
+	}
+
+	/** Whether the current screen is one of the classes listed under the key. */
+	private boolean shows(String key) {
+		return names.has(key) && isOneOf(screen(), key);
+	}
+
+	private boolean isOneOf(Object screen, String key) {
+		if (screen == null || !names.has(key)) return false;
+		List<String> classes = Arrays.asList(names.get(key).split(","));
+		for (Class<?> c = screen.getClass(); c != null; c = c.getSuperclass()) {
+			if (classes.contains(c.getName())) return true;
+		}
+		return false;
+	}
+
 	/** Only on the main thread. A value whose name is missing is null, and the state "unknown" if it depends on that. */
 	public Map<String, Object> statusNow() {
 		boolean hasOverlay = names.has("client.overlay"); // older versions have none
@@ -140,6 +258,7 @@ public final class Game {
 		String state;
 		if (overlay != null) state = "starting";
 		else if (!knowsOverlay) state = "unknown";
+		else if (isOneOf(screen, "client.loading_screens")) state = "loading_world";
 		else if (level != null) state = "in_world";
 		else if ("TitleScreen".equals(screenName) || "GuiMainMenu".equals(screenName)) state = "title";
 		else if (!knowsLevel || !knowsScreen) state = "unknown";
@@ -149,11 +268,13 @@ public final class Game {
 		status.put("state", state);
 		status.put("screen", screenName);
 		status.put("singleplayer", fits("client.singleplayer") ? names.follow(client, "client.singleplayer") : null);
+		status.put("multiplayer", multiplayer());
+		status.put("tick", fits("client.tick") ? ScreenReader.orElse(null, () -> names.follow(client, "client.tick")) : null);
 		return status;
 	}
 
 	/** Class.getSimpleName fails on some generated classes, and is empty for anonymous ones. */
-	private static String simpleName(Class<?> type) {
+	static String simpleName(Class<?> type) {
 		String name = type.getName();
 		name = name.substring(name.lastIndexOf('.') + 1);
 		String inner = name.substring(name.lastIndexOf('$') + 1);
@@ -162,19 +283,12 @@ public final class Game {
 
 	/** Doesn't wait, and is never cancelled: the caller already knows that the game stops, however busy it is now. */
 	public void stop() {
-		Runnable close = () -> {
+		later(() -> {
 			try {
 				names.follow(client, "client.stop");
 			} catch (Throwable t) { // some versions swallow it
 				Log.line("the game can't stop: " + t);
 			}
-		};
-		try {
-			run.invoke(client, close);
-		} catch (InvocationTargetException e) {
-			throw Names.unchecked(e.getCause());
-		} catch (IllegalAccessException e) {
-			throw new IllegalStateException(e);
-		}
+		});
 	}
 }

@@ -41,7 +41,7 @@ public final class InputTransformer implements ClassFileTransformer {
 		this.hooks = hooks;
 		change(GLFW, "glfwSetCursorPosCallback(JLorg/lwjgl/glfw/GLFWCursorPosCallbackI;)",
 				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)", "glfwSetInputMode(JII)",
-				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)");
+				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)", "glfwGetKey(JI)");
 		change(MOUSE, "next()", "setGrabbed(Z)", "setCursorPosition(II)");
 		change(SDL_MOUSE, "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
 		if (hooks.quietStart) {
@@ -54,7 +54,7 @@ public final class InputTransformer implements ClassFileTransformer {
 			for (String kind : new String[] {"CursorPos", "MouseButton", "Scroll", "Key", "Char", "CharMods", "Preedit", "PreeditCandidate"}) {
 				change(GLFW, "nglfwSet" + kind + "Callback(JJ)");
 			}
-			change(GLFW, "glfwGetKey(JI)", "glfwGetMouseButton(JI)", "glfwGetCursorPos(J[D[D)",
+			change(GLFW, "glfwGetMouseButton(JI)", "glfwGetCursorPos(J[D[D)",
 					"glfwGetCursorPos(JLjava/nio/DoubleBuffer;Ljava/nio/DoubleBuffer;)");
 			change(SDL_EVENTS, "SDL_PollEvent(Lorg/lwjgl/sdl/SDL_Event;)");
 			for (String kind : new String[] {"", "Relative", "Global"}) {

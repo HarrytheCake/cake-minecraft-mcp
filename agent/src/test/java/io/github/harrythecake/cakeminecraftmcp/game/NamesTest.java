@@ -106,6 +106,70 @@ class NamesTest {
 		assertEquals("from the game", e.getMessage());
 	}
 
+	static class Mod extends Base {
+		final String hidden = "a mod's own";
+
+		int twice(int n) {
+			return 2 * n;
+		}
+
+		int twice(String s) {
+			throw new IllegalStateException("wrong overload");
+		}
+
+		void show(CharSequence text) {
+			seen = text;
+		}
+
+		Object seen;
+	}
+
+	/** Mods add members with any name to their own classes. */
+	@Test
+	void aMemberIsLookedUpInTheClassTheNamesFileMeans() {
+		Mod mod = new Mod();
+		assertEquals(7, changed("a", "hidden").follow(Base.class, mod, "a"));
+		assertEquals("a mod's own", changed("a", "hidden").follow(mod, "a"));
+	}
+
+	@Test
+	void callsAMethodWithArguments() {
+		Mod mod = new Mod();
+		assertEquals(6, changed("a", "twice").call(Mod.class, mod, "a", 3));
+		changed("a", "show").call(Mod.class, mod, "a", "text"); // declared with a parent type
+		assertEquals("text", mod.seen);
+		changed("a", "show").call(Mod.class, mod, "a", new Object[] {null});
+		assertNull(mod.seen);
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> changed("a", "gone").call(Mod.class, mod, "a", 3)));
+
+		changed("a", "twice").checkCall(Mod.class, "a", int.class);
+		changed("a", "show").checkCall(Mod.class, "a", String.class);
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> changed("a", "twice").checkCall(Mod.class, "a", long.class)));
+	}
+
+	@Test
+	void setsAField() {
+		Mod mod = new Mod();
+		changed("a", "seen").set(Mod.class, mod, "a", 5);
+		assertEquals(5, mod.seen);
+	}
+
+	interface Text {
+		String text();
+	}
+
+	interface Label extends Text {}
+
+	static class Labelled {
+		Label label = () -> "hi";
+	}
+
+	@Test
+	void findsMethodsOfInterfaces() {
+		assertEquals("hi", changed("a", "label.text()").follow(new Labelled(), "a"));
+		assertEquals(String.class, changed("a", "label.text()").check(Labelled.class, "a"));
+	}
+
 	@Test
 	void unknownVersionOrSet() {
 		assertEquals("NOT_ON_THIS_VERSION", code(() -> Names.load("0.1", "mojang")));

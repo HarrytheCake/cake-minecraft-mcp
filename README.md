@@ -1,20 +1,20 @@
 # cake-minecraft-mcp
 
-Lets a coding agent start, watch and stop a Minecraft **dev client** while you work on a mod. Clicking and looking come next.
+Lets a coding agent use a Minecraft **dev client** while you work on a mod: start it with a test world, run commands, open screens, click, take screenshots and read the chat and log.
 
-**Early test, Windows only for now.** macOS and Linux are [planned](docs/DESIGN.md#macos-and-linux). See the [design](docs/DESIGN.md) and the results of [step 1](docs/results/step-1.md) and [step 2](docs/results/step-2.md).
+**Early test, Windows only for now.** macOS and Linux are [planned](docs/DESIGN.md#macos-and-linux). See the [design](docs/DESIGN.md) and the test results of [step 1](docs/results/step-1.md), [step 2](docs/results/step-2.md) and [step 3](docs/results/step-3.md).
 
 ## What works
 
-| Minecraft | Loader | Java | Input library | Start and stop | Click* | Screenshot* |
+| Minecraft | Loader | Java | Input library | Start and stop | Click and screenshot | Test world, commands, screens |
 |---|---|---|---|---|---|---|
-| 1.12.2 | Forge | 8 | LWJGL 2 | ✔ | ✔ | ✔ |
-| 1.20.1 | Forge | 17 | GLFW | ✔ | ✔ | ✔ |
 | 1.20.4 | Fabric | 17 or newer | GLFW | ✔ | ✔ | ✔ |
-| 1.21.1 | NeoForge | 21 | GLFW | ✔ | ✔ | ✔ |
-| 26.4.1 | Fabric | 25 | SDL, Vulkan | ✔ | ✔ | ✔ |
+| 1.12.2 | Forge | 8 | LWJGL 2 | ✔ | screenshot only | not yet |
+| 1.20.1 | Forge | 17 | GLFW | ✔ | by position only | not yet |
+| 1.21.1 | NeoForge | 21 | GLFW | ✔ | by position only | not yet |
+| 26.4.1 | Fabric | 25 | SDL, Vulkan | ✔ | by position only | not yet |
 
-\* Only in the test program so far. The MCP server gets them together with a check that refuses multiplayer.
+`mc_status` lists what doesn't work on the version that runs.
 
 Other versions need a names file in `agent/src/main/resources/names/`. The same jar runs on all of them.
 
@@ -40,9 +40,18 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 
 | Tool | What it does |
 |---|---|
-| `mc_start` | Starts a profile's game and returns once it shows a screen. A failed build or a crash comes back with the log lines or the crash report |
-| `mc_status` | What each game is doing: title screen, menu, in a world, frozen or crashed. Without a game, it lists your profiles |
+| `mc_start` | Starts a profile's game, if you like in a fresh copy of your test world. A failed build or a crash comes back with the log lines or the crash report |
 | `mc_stop` | Closes a game and says whether it closed by itself |
+| `mc_status` | What each game is doing: title screen, menu, in a world, frozen or crashed. Without a game, it lists your profiles |
+| `mc_command` | Runs a command, waits some ticks and returns the new chat lines |
+| `mc_screen` | Lists the open screen's buttons, text boxes and item slots |
+| `mc_open_screen` | Opens a screen by its key or class name, or closes it |
+| `mc_click` | Clicks a button or slot, by id, text or position, also with Shift or Ctrl |
+| `mc_screenshot` | Shows the game's picture and where the full-size file is |
+| `mc_read_chat` | The chat lines since the last look |
+| `mc_wait_log` | Waits for a text or regular expression in the game's log |
+
+**Test world.** Set `world` in the profile to a world folder, and `mc_start` can open a copy of it with commands allowed (Minecraft 1.20 and newer). Your own world is never changed. Each start replaces the copy.
 
 **The game stays out of your way.** New windows open behind yours and don't take the focus. Set `quiet_start = false` in the profile to see them at once. With `ignore_input = true` the game also ignores your real mouse and keyboard.
 
@@ -59,7 +68,11 @@ Give two profiles to test two games at once.
 - Only programs on this PC can connect, and only with the session's secret token.
 - It ends only games it started itself: process number and start time must both match.
 - In the run folder it changes five entries of `options.txt` and keeps a copy of your first one as `options.txt.before-bridge`.
-- A coding agent can only start your profiles. It can't pass its own command.
+- **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused.
+- Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it.
+- **It can change a world that is open.** Commands and clicks work in any singleplayer world of the dev client's run folder, so keep worlds you care about out of it or back them up.
+- A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.
+- Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
 - At most two dev clients run at once, and none starts with less than 6 GB of free memory.
 - For dev clients only. It isn't made for normal play or for servers of others.

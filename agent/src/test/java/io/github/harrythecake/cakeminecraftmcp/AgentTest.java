@@ -82,13 +82,22 @@ class AgentTest {
 		assertTrue(Math.abs(System.currentTimeMillis() - (Double) game.get("started_ms")) < 30_000);
 		int port = ((Double) game.get("port")).intValue();
 
-		assertEquals("{state=title, screen=TitleScreen, singleplayer=false, not_available=[]}", call(port, "status").get("result").toString());
+		assertEquals("{state=title, screen=TitleScreen, singleplayer=false, multiplayer=false, tick=null, not_available=[]}", call(port, "status").get("result").toString());
 		assertEquals("{width=854, height=480}", call(port, "window").get("result").toString().replace(".0", ""));
-		assertEquals("{before={state=title, screen=TitleScreen, singleplayer=false}, after={state=menu, screen=OptionsScreen, singleplayer=false}}",
+		assertEquals("{before={state=title, screen=TitleScreen, singleplayer=false, multiplayer=false, tick=null}, after={state=menu, screen=OptionsScreen, singleplayer=false, multiplayer=false, tick=null}}",
 				call(port, "click", "{\"x\":10,\"y\":20}").get("result").toString());
+		assertEquals("NOT_IN_WORLD", ((Map<?, ?>) call(port, "command", "{\"command\":\"time set day\"}").get("error")).get("code"));
+		String closed = call(port, "open_screen", "{\"close\":true}").toString();
+		assertTrue(closed.contains("after={state=title, screen=TitleScreen"), closed);
+		String screen = call(port, "screen").toString();
+		assertTrue(screen.contains("text=Options..., x=100.0"), screen);
+		String clicked = call(port, "click", "{\"text\":\"options...\"}").toString();
+		assertTrue(clicked.contains("after={state=menu, screen=OptionsScreen") && clicked.contains("clicked={id=2.0, type=Button"), clicked);
+		assertEquals("{count=0.0, mods=[]}", call(port, "mods").get("result").toString());
 		Map<?, ?> picture = (Map<?, ?>) call(port, "screenshot").get("result");
 		assertTrue(Files.isRegularFile(dir.resolve("screenshots").resolve("bridge-a-1-1.png")), picture.toString());
 		assertEquals(40.0, picture.get("width"));
+		assertTrue(call(port, "screenshot", "{\"max_size\":20}").toString().contains("bridge-a-1-2-small.png"));
 		for (String wrong : new String[] {"{}", "{\"x\":\"a\",\"y\":1}", "{\"x\":-1,\"y\":1}", "{\"x\":1,\"y\":480}", "{\"x\":1,\"y\":1,\"button\":3}"}) {
 			assertEquals("BAD_REQUEST", ((Map<?, ?>) call(port, "click", wrong).get("error")).get("code"), wrong);
 		}

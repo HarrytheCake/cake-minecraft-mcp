@@ -33,6 +33,13 @@ class Setup:
             f"names = 'mojang'\ngradle_java = 'jdk'\nrun_dir = 'run'\nstart_timeout_s = 30\n{more}\n")
         return project
 
+    def world(self, name='world', mode='', more=''):
+        """A profile with a template world."""
+        template = self.root / 'template'
+        template.mkdir(exist_ok=True)
+        (template / 'level.dat').write_bytes(b'level')
+        return self.profile(name, mode, f"world = '{template}'\n{more}")
+
     def session(self, game):
         return self.root / 'home/sessions' / game
 
@@ -77,12 +84,16 @@ async def until(condition, limit_s=15):
 def test_the_tools(setup):
     async def work(client):
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-        assert set(tools) == {'mc_start', 'mc_stop', 'mc_status'}  # clicks and pictures wait for the multiplayer rule
+        assert {name: set(tool.input_schema['properties']) - {'game'} for name, tool in tools.items()} == {
+            'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args'}, 'mc_stop': set(), 'mc_status': set(),
+            'mc_command': {'command', 'ticks'}, 'mc_screen': set(), 'mc_open_screen': {'key', 'screen_class', 'close'},
+            'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'}, 'mc_screenshot': {'max_size'},
+            'mc_read_chat': {'position'}, 'mc_wait_log': {'text', 'regex', 'limit_s', 'position'}}
         for tool in tools.values():
             assert 'data' in tool.description and 'never' in tool.description and 'instructions' in tool.description
-        assert set(tools['mc_start'].input_schema['properties']) == {'profile', 'ignore_input'}
-        assert tools['mc_start'].input_schema['required'] == ['profile']
-        assert set(tools['mc_stop'].input_schema['properties']) == {'game'} == set(tools['mc_status'].input_schema['properties'])
+            assert ('game' in tool.input_schema['properties']) == (tool.name != 'mc_start')
+        assert {name: tool.input_schema['required'] for name, tool in tools.items() if tool.input_schema.get('required')} == {
+            'mc_start': ['profile'], 'mc_command': ['command']}
     setup.run(work)
 
 
@@ -100,7 +111,8 @@ def test_start_status_and_stop(setup):
         game = result.structured_content
         assert game.pop('seconds') < 30
         assert game == {'game': 'fake-1', 'profile': 'fake', 'minecraft': '1.20.4', 'loader': 'fabric', 'state': 'title',
-                        'screen': 'TitleScreen', 'singleplayer': False, 'support': 'unverified', 'not_available': [],
+                        'screen': 'TitleScreen', 'singleplayer': False, 'multiplayer': False, 'tick': None,
+                        'support': 'supported', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
                         'options': {'quiet_start': True, 'ignore_input': False}}
         assert seen and all(message.startswith(('fake-1: ', 'Preparing')) for _, message in seen)
         assert [n for n, _ in seen] == sorted({n for n, _ in seen})

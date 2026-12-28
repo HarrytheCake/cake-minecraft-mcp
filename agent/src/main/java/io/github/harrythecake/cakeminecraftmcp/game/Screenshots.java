@@ -1,6 +1,9 @@
 package io.github.harrythecake.cakeminecraftmcp.game;
 
+import io.github.harrythecake.cakeminecraftmcp.core.Args;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import io.github.harrythecake.cakeminecraftmcp.core.Log;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -10,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 
 /** Pictures taken by the game's own function, so they work with OpenGL and Vulkan and when the window is covered. */
 public final class Screenshots {
@@ -38,15 +42,21 @@ public final class Screenshots {
 		this.limitMs = limitMs;
 	}
 
-	public synchronized Map<String, Object> take() {
+	/** With max_size and a picture whose longer side is bigger, the result also has a smaller copy. */
+	public synchronized Map<String, Object> take(Map<String, Object> args) {
+		int maxSize = (int) Args.number(args, "max_size", (double) Integer.MAX_VALUE);
+		if (maxSize < 1) throw Args.bad("max_size must be at least 1.");
 		File file;
+		File small;
 		do {
-			file = new File(new File(folder, "screenshots"), "bridge-" + gameId + "-" + ++number + ".png");
-		} while (file.exists());
+			String name = "bridge-" + gameId + "-" + ++number;
+			file = new File(new File(folder, "screenshots"), name + ".png");
+			small = new File(file.getParentFile(), name + "-small.png");
+		} while (file.exists() || small.exists());
 		String name = file.getName();
 
 		sleep(NEW_FRAME_MS);
-		game.onMainThread(() -> {
+		game.act(() -> {
 			int[] size = windowSize.call();
 			if (size[0] <= 0 || size[1] <= 0) throw failed("The game's window is minimised.");
 			grab(name, size);
@@ -61,11 +71,26 @@ public final class Screenshots {
 				result.put("path", file.getAbsolutePath());
 				result.put("width", size[0]);
 				result.put("height", size[1]);
+				if (Math.max(size[0], size[1]) > maxSize) {
+					shrink(file, small, maxSize);
+					result.put("small", small.getAbsolutePath());
+				}
 				return result;
 			}
 			if (System.nanoTime() > end) throw failed("The game wrote no picture within " + limitMs + " ms. Its log may say why.");
 			sleep(20);
 		}
+	}
+
+	private static void shrink(File file, File small, int maxSize) {
+		try {
+			BufferedImage big = ImageIO.read(file);
+			if (big != null && ImageIO.write(SmallerPicture.of(big, maxSize), "png", small)) return;
+			Log.line("screenshot: this Java can't read or write PNG");
+		} catch (IOException e) {
+			Log.line("screenshot: " + e);
+		}
+		throw failed("The picture was taken, but no smaller copy could be written. See the game's log, or leave max_size out.");
 	}
 
 	private static BridgeError failed(String why) {
