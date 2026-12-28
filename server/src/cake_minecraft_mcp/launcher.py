@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .client import BridgeError
 from .files import remove, write_whole
-from .game import UNKNOWN_STATE, GameHandle, crash_error
+from .game import GameHandle, crash_error
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
@@ -62,7 +62,10 @@ class Launcher:
 
     def start(self, profile: Profile, cancel: threading.Event | None = None,
               created: Callable[[GameHandle], None] = lambda game: None) -> GameHandle:
-        """Starts the game and returns once it shows a screen. `created` gets it as soon as it has an ID."""
+        """Starts the game and returns once it shows a screen, or when the time is up if it can't tell whether it does.
+
+        `created` gets it as soon as it has an ID.
+        """
         if not self.agent_jar.is_file():
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
@@ -83,6 +86,11 @@ class Launcher:
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
                     self._leave_alone(game)
+                elif why := self._cannot_close(game):
+                    game.phase = 'running'
+                    self.games.append(game)
+                    if isinstance(e, BridgeError):
+                        raise BridgeError(e.code, f'{e.message} {why}') from None
                 else:
                     self._give_up(game)
                 raise
@@ -122,7 +130,13 @@ class Launcher:
                 also = ' while another one is loading' if self._loading else ''
                 raise BridgeError('NOT_ENOUGH_MEMORY', f'Only {free / (1 << 30):.1f} GB of memory is free; '
                                                        f'a game needs {needed} GB{also}. Close something first.')
-            return lock, Slots.reserve(self._slot_bases)
+            slots = Slots.reserve(self._slot_bases)
+            try:
+                self._write_lock(lock, slots=self._names(slots))  # from now on they come back if this server is killed
+            except BaseException:
+                slots.release()
+                raise
+            return lock, slots
         except BaseException as e:
             remove(lock)
             if isinstance(e, BridgeError) and e.code == 'NO_FREE_SLOT' and (left := self.left_over()):
@@ -150,6 +164,16 @@ class Launcher:
             raise
         return GameHandle(game_id, folder, token, profile, build, log, slots, lock, self._stop_limit_s,
                           self._save_limit_s, started_at)
+
+    @staticmethod
+    def _cannot_close(game: GameHandle) -> str | None:
+        """The author may already have a world open in a game with an unknown state, so it's asked. Why it still runs."""
+        if game.state_unknown and game.running() and not game.crash_report():
+            try:
+                game.stop()
+            except BridgeError as e:
+                return e.message
+        return None
 
     @staticmethod
     def _give_up(game: GameHandle) -> None:
@@ -233,7 +257,16 @@ class Launcher:
     @staticmethod
     def _free(lock: Path, old: dict) -> None:
         Slots.release_of_dead([Path(p) for p in old.get('slots', [])], old['pid'])
+        try:
+            if json.loads(lock.read_text(encoding='utf-8')) != old:
+                return  # another server was faster and has the run folder now
+        except (OSError, ValueError):
+            return
         remove(lock)
+
+    @staticmethod
+    def _names(slots: Slots) -> list[str]:
+        return [str(path.resolve()) for path in slots.paths]
 
     @staticmethod
     def _write_lock(lock: Path, **more) -> None:
@@ -242,7 +275,7 @@ class Launcher:
         write_whole(lock, json.dumps({'pid': me, 'started_ms': process_started_ms(me)} | more).encode())
 
     def _note(self, game: GameHandle, /, **more) -> None:
-        self._write_lock(game._lock, folder=str(game.folder.resolve()), slots=[str(p.resolve()) for p in game._slots.paths],
+        self._write_lock(game._lock, folder=str(game.folder.resolve()), slots=self._names(game._slots),
                          build=[game._build.pid, process_started_ms(game._build.pid)], **more)
 
     @staticmethod
@@ -289,8 +322,8 @@ class Launcher:
             elif game.pid and self._shows_a_screen(game):
                 return
             game.cancel.wait(0.25)
-        why = f' {UNKNOWN_STATE}' if game.state_unknown else ''
-        raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.{why}')
+        if not game.state_unknown:
+            raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
 
     @staticmethod
     def _shows_a_screen(game: GameHandle) -> bool:

@@ -111,6 +111,7 @@ class GameHandle:
             raise
 
     def ask_status(self, limit_s: float = 30) -> dict:
+        self._world_open = True  # until the game says otherwise: the author may have opened one since the last answer
         status = self._ask('status', {}, limit_s)
         self._state = status.get('state')
         self._world_open = self._state in ('in_world', 'unknown') or status.get('singleplayer') is not False
@@ -134,7 +135,12 @@ class GameHandle:
             if not self.running():
                 self.finish()
                 return not self._forced
-            if not self._ask_to_stop():
+            closed = self._ask_to_stop()
+            if self.cannot_stop and self.running():
+                raise BridgeError('NOT_ON_THIS_VERSION', f'This version can\'t be asked to close ({self.cannot_stop.rstrip(".")}). '
+                                                         f'{self.game_id} keeps running, because a world may be open. '
+                                                         f'Ask the author to close it.')
+            if not closed:
                 self._forced = end_process(self.pid, self._started_ms)
                 if not self._forced and self.running():
                     raise BridgeError('STOP_FAILED', f'{self.game_id} (process {self.pid}) could not be ended.')
@@ -142,27 +148,28 @@ class GameHandle:
             return not self._forced
 
     def _ask_to_stop(self) -> bool:
-        """Asks until the game has heard it, then waits. True once it has closed, False if it has to be ended."""
-        begin, asked = time.monotonic(), False
-        while True:
-            limit_s = max(self._save_limit_s, self._stop_limit_s) if self._world_open else self._stop_limit_s
-            left_s = begin + limit_s - time.monotonic()
-            if left_s <= 0:
-                return not self.running()
-            if asked:
-                return self._wait_for_exit(left_s)
+        """Asks until the game has heard it, then gives it the same time again to close. False if it's still there."""
+        begin = time.monotonic()
+        while (left_s := begin + self._close_limit_s() - time.monotonic()) > 0:
             try:
                 self.ask_status(left_s)
-                if self.cannot_stop:
-                    return False
+            except BridgeError:
+                pass  # busy, frozen or broken: it may still be able to close
+            if self.cannot_stop:
+                return False
+            try:
                 self._ask('stop', {}, left_s)
-                asked = True
-            except BridgeError as e:  # busy, frozen or just gone
+                return self._wait_for_exit(self._close_limit_s())
+            except BridgeError as e:
                 if e.code == 'NOT_ON_THIS_VERSION':
                     self.cannot_stop = e.message
                     return False
                 if self._wait_for_exit(min(0.5, left_s)):
                     return True
+        return not self.running()
+
+    def _close_limit_s(self) -> float:
+        return max(self._save_limit_s, self._stop_limit_s) if self._world_open else self._stop_limit_s
 
     def _wait_for_exit(self, limit_s: float) -> bool:
         end = time.monotonic() + limit_s
@@ -214,8 +221,9 @@ class GameHandle:
     def _note_end(self, build_ended: bool) -> None:
         if self._watch:
             self.exit_code = self._watch.exit_code()
-        elif build_ended:
-            self.exit_code = self._build.returncode
+        elif build_ended:  # Gradle has its own exit code, but its log has the game's
+            code = re.search(r'finished with non-zero exit value (-?\d+)', self._read_log())
+            self.exit_code = int(code[1]) if code else 0 if self._build.returncode == 0 else None
         report = self.crash_report()
         failed = self.exit_code not in (0, None) if self._watch else self._task_failed()
         if report:

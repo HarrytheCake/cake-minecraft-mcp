@@ -7,9 +7,11 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from cake_minecraft_mcp import mcp_server
 from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.game import GameHandle
 from cake_minecraft_mcp.launcher import Launcher
@@ -228,6 +230,7 @@ def test_a_crash_while_loading_without_a_report(setup):
     os.utime(old, (time.time() - 60,) * 2)
     error = code(lambda: launcher.start(profile))
     assert error.code == 'GAME_CRASHED' and 'non-zero exit value -1' in str(error) and error.details == {}
+    assert 'ended while loading with exit code -1 ' in str(error)  # of the game, not of Gradle
 
 
 def test_closed_while_loading(setup):
@@ -243,13 +246,15 @@ def test_a_crash_while_closing(setup):
 
 
 def test_a_frozen_main_thread(setup):
+    """The author may have opened a world since the last answer, so it gets the time for that."""
     launcher, profile = setup('hung')
+    launcher._save_limit_s = 3
     game = launcher.start(profile)
     assert ended(game) == {'state': 'not_responding'}
     assert process_started_ms(game.pid) is not None
     begin = time.monotonic()
     assert game.stop() is False
-    assert 1 <= time.monotonic() - begin < 6
+    assert 3 <= time.monotonic() - begin < 8
     assert game.status() == {'state': 'not_running'} and game.stop() is False
     assert free(setup.root)
 
@@ -263,6 +268,27 @@ def test_a_world_gets_time_to_be_saved(setup, mode, state):
     assert game.stop() is True and game.exit_code == 0
 
 
+def test_a_game_without_a_status_is_still_asked_to_close(setup):
+    launcher, profile = setup('status_fails')
+    game = launcher.start(profile)
+    wait_until(lambda: _fails(game))
+    assert game.stop() is True and game.exit_code == 0
+
+
+def _fails(game):
+    try:
+        game.status()
+    except BridgeError as e:
+        return e.code == 'INTERNAL'
+
+
+def test_the_time_to_save_begins_when_the_game_has_heard_it(setup):
+    launcher, profile = setup('busy_then_saves')  # hears it after 1.5 s, then needs 2 s
+    launcher._save_limit_s = launcher._stop_limit_s = 3
+    game = launcher.start(profile)
+    assert game.stop() is True and game.exit_code == 0
+
+
 def test_the_time_for_a_world_has_an_end(setup):
     launcher, profile = setup('world_stuck')
     launcher._save_limit_s = 2
@@ -272,11 +298,31 @@ def test_the_time_for_a_world_has_an_end(setup):
     assert 2 <= time.monotonic() - begin < 7
 
 
-def test_an_unknown_state_is_not_ready(setup):
+def test_a_game_with_an_unknown_state_is_not_ended_when_the_time_is_up(setup):
+    """The author may already play in it."""
     launcher, profile = setup('unknown')
-    error = code(lambda: launcher.start(replace(profile, start_timeout_s=3)))
-    assert error.code == 'START_TIMEOUT' and "can't tell" in str(error)
-    assert free(setup.root)
+    begin = time.monotonic()
+    game = launcher.start(replace(profile, start_timeout_s=3))
+    assert time.monotonic() - begin >= 3
+    assert game.phase == 'running' and game.status()['state'] == 'unknown'
+    assert game.stop() is True and free(setup.root)
+
+
+def test_a_cancelled_start_asks_a_game_with_an_unknown_state_to_close(setup):
+    launcher, profile = setup('unknown')
+    cancel, seen = threading.Event(), []
+    threading.Thread(target=lambda: (wait_until(lambda: seen and seen[0].state_unknown), cancel.set()), daemon=True).start()
+    assert code(lambda: launcher.start(profile, cancel, seen.append)).code == 'START_CANCELLED'
+    assert (seen[0].folder / 'asked_to_stop').exists() and free(setup.root)
+
+
+def test_a_cancelled_start_leaves_a_game_that_cannot_be_asked(setup):
+    launcher, profile = setup('unknown_no_stop')
+    cancel, seen = threading.Event(), []
+    threading.Thread(target=lambda: (wait_until(lambda: seen and seen[0].state_unknown), cancel.set()), daemon=True).start()
+    error = code(lambda: launcher.start(profile, cancel, seen.append))
+    assert error.code == 'START_CANCELLED' and 'keeps running' in str(error)
+    assert launcher.games == seen and seen[0].phase == 'running' and seen[0].running()
 
 
 def test_an_unknown_state_may_become_known(setup):
@@ -291,12 +337,13 @@ def test_a_version_that_cannot_be_asked_to_close(setup, mode):
     launcher._stop_limit_s = launcher._save_limit_s = 30
     game = launcher.start(profile)
     begin = time.monotonic()
-    assert game.stop() is False
+    error = code(game.stop)
+    assert error.code == 'NOT_ON_THIS_VERSION' and 'client.stop is missing' in str(error) and 'author' in str(error)
     assert time.monotonic() - begin < 10  # waiting wouldn't help
-    assert game.cannot_stop == 'client.stop is missing.'
     assert (game.folder / 'asked_to_stop').exists() == (mode == 'no_stop_unannounced')
-    assert process_started_ms(game.pid) is None and free(setup.root)
-    assert game.status() == {'state': 'not_running'}
+    assert game.running() and game.status()['state'] == 'title'  # a world may be open, so it's for the author to decide
+    end_process(*game.identity)
+    wait_until(lambda: launcher.tidy() or free(setup.root))
 
 
 def test_the_usual_time_limits(tmp_path):
@@ -414,6 +461,72 @@ def test_slots_of_a_killed_server_come_back_for_every_project(setup):
                                                      'slots': [str(p) for p in paths], 'build': [999999, 1]}))
     assert launcher.start(profile).stop() is True
     assert free(setup.root)
+
+
+def test_the_lock_names_the_slots_from_the_beginning(setup, monkeypatch):
+    """A server that is killed before Gradle runs would otherwise keep them for good."""
+    launcher, profile = setup()
+    locked, run = [], Launcher._run
+
+    def look(self, profile, command, lock, slots):
+        locked.extend(json.loads(lock.read_text())['slots'])
+        return run(self, profile, command, lock, slots)
+    monkeypatch.setattr(Launcher, '_run', look)
+    launcher.start(profile)
+    assert sorted(Path(p).name for p in locked) == slots(setup.root)
+
+
+def test_a_lock_someone_else_took_meanwhile_stays(setup):
+    """Two servers may find the same dead lock."""
+    launcher, _ = setup()
+    lock = setup.root / 'lock'
+    dead = {'pid': 999999, 'started_ms': 1}
+    lock.write_text(json.dumps(dead | {'pid': os.getpid()}))
+    launcher._free(lock, dead)
+    assert lock.exists()
+    lock.write_text(json.dumps(dead))
+    launcher._free(lock, dead)
+    assert not lock.exists()
+
+
+def in_games(setup, monkeypatch, mode=''):
+    """What the MCP tools use, without the server around it."""
+    launcher, profile = setup(mode)
+    monkeypatch.setattr(mcp_server, 'load_by_name', lambda *_: profile)
+    return mcp_server.Games(launcher, setup.root)
+
+
+def test_a_cancel_just_after_the_game_is_ready(setup, monkeypatch):
+    """Describing a busy game takes seconds, and the caller may be gone after that."""
+    games, cancel = in_games(setup, monkeypatch), threading.Event()
+    describe = games._describe
+
+    def slowly(game):
+        about = describe(game)
+        cancel.set()
+        return about
+    games._describe = slowly
+    assert code(lambda: games.start('fake', None, cancel, lambda game: None)).code == 'START_CANCELLED'
+    assert free(setup.root)
+
+
+def test_a_crash_is_not_told_as_a_cancelled_start(setup, monkeypatch):
+    games, seen, failed = in_games(setup, monkeypatch, 'crash_window'), [], []
+    start = threading.Thread(target=lambda: failed.append(
+        code(lambda: games.start('fake', None, threading.Event(), seen.append)).code))
+    start.start()
+    wait_until(lambda: seen and seen[0].crash_report())
+    result = games.stop(None)
+    start.join()
+    assert result['result'] == 'had_already_ended' and result['state'] == 'crashed' and failed
+
+
+def test_a_start_that_turns_out_foreign_was_not_cancelled(setup, monkeypatch):
+    games = in_games(setup, monkeypatch)
+    game = SimpleNamespace(game_id='fake-1', phase='starting')
+    game.cancel = SimpleNamespace(set=lambda: setattr(game, 'phase', 'foreign'))
+    games._games.append(game)
+    assert code(lambda: games.stop('fake-1')).code == 'NOT_OUR_GAME'
 
 
 def test_token_not_visible(setup):

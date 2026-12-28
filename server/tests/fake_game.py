@@ -36,6 +36,7 @@ if mode == 'agent_off':  # the game runs, the agent doesn't
     time.sleep(60)
 done = threading.Event()
 started = time.time()
+first_stop = 0.0
 
 
 def crash(report: bool = True, name: str = 'crash-reports/crash-2026-12-28_12.00.00-client.txt') -> None:
@@ -61,6 +62,7 @@ if mode == 'closed_loading':
 if mode == 'slow_start':
     time.sleep(60)
 screen = 'TitleScreen'
+SAVES = ('world', 'singleplayer_unknown', 'status_fails', 'busy_then_saves')  # needs 2 s to close
 
 
 def picture(n: int, colour: int, width: int) -> dict:
@@ -74,7 +76,7 @@ def picture(n: int, colour: int, width: int) -> dict:
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        global screen
+        global screen, first_stop
         ok = self.headers['Authorization'] == 'Bearer ' + session['token']
         op = self.path.removeprefix('/v1/')
         args = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or '{}')
@@ -95,12 +97,14 @@ class Handler(BaseHTTPRequestHandler):
                 print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
             if mode == 'partly':
                 reply['result']['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
-            if mode in ('unknown', 'unknown_then_title') and (mode == 'unknown' or age < 1.5):
+            if mode.startswith('unknown') and (mode != 'unknown_then_title' or age < 1.5):
                 reply['result'] |= {'state': 'unknown', 'screen': None, 'singleplayer': None}
             if mode == 'singleplayer_unknown':
                 reply['result']['singleplayer'] = None
-            if mode == 'no_stop':
+            if mode in ('no_stop', 'unknown_no_stop'):
                 reply['result']['not_available'] = [{'operation': 'stop', 'why': 'client.stop is missing.'}]
+            if mode == 'status_fails' and age > 1:
+                reply = {'protocol': 1, 'ok': False, 'error': {'code': 'INTERNAL', 'message': 'A mod broke the screen.'}}
             if mode == 'hung' and age > 2:
                 reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
         elif op == 'click':
@@ -119,14 +123,16 @@ class Handler(BaseHTTPRequestHandler):
             reply['result'] = picture(int(shown), 200 if shown else 100, 5 if mode == 'wrong_size' else 4)
         elif op == 'stop' and mode == 'hung':
             reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
-        elif op == 'stop' and mode in ('no_stop', 'no_stop_unannounced'):
+        elif op == 'stop' and mode == 'busy_then_saves' and time.time() - (first_stop := first_stop or time.time()) < 1.5:
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It is loading.'}}
+        elif op == 'stop' and mode in ('no_stop', 'no_stop_unannounced', 'unknown_no_stop'):
             (folder / 'asked_to_stop').touch()
             reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_ON_THIS_VERSION', 'message': 'client.stop is missing.'}}
         elif op == 'stop' and mode not in ('frozen', 'world_stuck'):
             (folder / 'asked_to_stop').touch()
             if mode == 'crash_on_stop':
                 crash()
-            threading.Timer(2 if mode in ('world', 'singleplayer_unknown') else 0.1, done.set).start()
+            threading.Timer(2 if mode in SAVES else 0.1, done.set).start()
         elif op in ('crash', 'crash_silently', 'close'):  # in the middle of a call
             if op != 'close':
                 crash(op == 'crash')

@@ -313,8 +313,11 @@ def test_a_version_that_cannot_be_asked_to_close(setup):
 
     async def work(client):
         assert (await ok(client, 'mc_start', profile='fake'))['support'] == 'not_available'
-        stopped = await ok(client, 'mc_stop')
-        assert stopped['result'] == 'had_to_be_ended' and 'client.stop is missing.' in stopped['why']
+        found = await error(client, 'mc_stop')
+        assert found['code'] == 'NOT_ON_THIS_VERSION' and 'client.stop is missing' in found['message']
+        assert (await ok(client, 'mc_status', game='fake-1'))['state'] == 'title'
+        game = json.loads((setup.session('fake-1') / 'game.json').read_text())
+        end_process(game['pid'], game['started_ms'])
     setup.run(work)
 
 
