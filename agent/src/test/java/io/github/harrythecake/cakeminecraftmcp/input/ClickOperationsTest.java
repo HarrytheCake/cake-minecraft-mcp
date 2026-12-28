@@ -277,6 +277,16 @@ class ClickOperationsTest {
 		assertEquals(null, ((Map<?, ?>) run("type", "key", "escape").get("after")).get("screen"));
 	}
 
+	/** In a world the game opens its pause menu then. */
+	@Test
+	void escapeNeedsNoScreen() throws Exception {
+		client.level = new ClientLevel();
+		client.singleplayer = true;
+		run("type", "key", "escape");
+		assertEquals("key 256 0", clicker.last);
+		assertEquals("NO_SCREEN", codeOf("type", "key", "enter"));
+	}
+
 	@Test
 	void whatCannotBeTypedIsRefused() {
 		show(new InventoryScreen(null));

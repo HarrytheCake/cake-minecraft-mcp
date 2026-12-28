@@ -15,12 +15,13 @@ public final class ClickOperations {
 	private static final long READ_LIMIT_MS = 5_000;
 	private static final int MAX_SCROLL = 100;
 	private static final int MAX_TYPED = 1_000;
+	private static final int ESCAPE = 256;
 	/** GLFW's codes. No F keys: they change the author's settings or write files. */
 	private static final Map<String, Integer> KEYS = new LinkedHashMap<>();
 
 	static {
 		String[] names = {"escape", "enter", "tab", "backspace", null, "delete", "right", "left", "down", "up", "page_up", "page_down", "home", "end"};
-		for (int i = 0; i < names.length; i++) if (names[i] != null) KEYS.put(names[i], 256 + i);
+		for (int i = 0; i < names.length; i++) if (names[i] != null) KEYS.put(names[i], ESCAPE + i);
 		KEYS.put("space", 32);
 	}
 
@@ -102,7 +103,9 @@ public final class ClickOperations {
 		}
 		game.require("type");
 		Map<String, Object> result = send(text != null ? "text" : "key", modifiers, () -> {
-			if (!screens.isOpen()) throw new BridgeError("NO_SCREEN", "No screen is open, so there is nothing to type into.");
+			if (!screens.isOpen() && code != ESCAPE) {
+				throw new BridgeError("NO_SCREEN", "No screen is open, so there is nothing to type into. Only escape works here: it opens the pause menu.");
+			}
 			return () -> {
 				if (text != null) clicker.type((String) text);
 				else clicker.key(code, modifiers);

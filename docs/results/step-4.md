@@ -25,8 +25,8 @@ The self-tests as they are, one start each, all passed:
 | Self-test | Time | Code in the mod | Answers the question above? |
 |---|---|---|---|
 | CakeBook, one page | 65 s | 115 lines | For one page in one language: that it opens and isn't empty |
-| CakeChat | 63 s | 351 lines | No: nothing right-clicks a tab |
-| CakeDisplay | 68 s | 247 lines | No: it sets the hide list in code and never opens the page |
+| CakeChat | 63 s | 351 lines | Partly: it hides a tab that isn't selected, and never brings one back |
+| CakeDisplay | 68 s | 247 lines | Partly: it takes a picture of the page, but never uses it |
 
 ## What the first try with the bridge showed
 

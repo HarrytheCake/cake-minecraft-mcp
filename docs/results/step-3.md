@@ -71,5 +71,5 @@ Known limits: a mod's own world list that isn't based on Minecraft's isn't recog
 - Chat lines from a server stay in the log. After leaving the server they can be read.
 - The copied world is replaced at each start with `open_world`, also if somebody built in it.
 - **Your own worlds are left alone,** added after the review: commands, keys and clicks are refused with `OTHER_WORLD` in every world but the copy, and in the list of worlds. `allow_other_worlds = true` in the profile lifts that; the tools can't.
-- No tool opens the pause menu. Typing and scrolling came with [step 4](step-4.md).
+- Typing, scrolling and the pause menu came with [step 4](step-4.md).
 - On the other four versions, commands and screens are `not_available`. `open_world` isn't tested there.
