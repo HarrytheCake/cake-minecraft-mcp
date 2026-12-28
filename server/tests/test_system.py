@@ -84,3 +84,62 @@ def test_a_watched_process_tells_how_it_ended(code):
     assert watch.exit_code() == code
     watch.close()
     assert watch_process(child.pid, started) is None
+
+
+WINDOWS = """
+import ctypes, os, sys, time
+from ctypes import wintypes
+user32 = ctypes.WinDLL('user32')
+user32.CreateWindowExW.restype = wintypes.HWND
+user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD] + [ctypes.c_int] * 4 + [
+    wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+def window():  # a pixel outside every screen, which never takes the focus and isn't in the taskbar
+    return user32.CreateWindowExW(0x08000080, 'STATIC', 'test', 0x90000000, -32000, -32000, 1, 1, None, None, None, None)
+print(window(), os.getpid(), flush=True)
+message = wintypes.MSG()
+begin = time.monotonic()
+while time.monotonic() - begin < 30:
+    while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+        user32.DispatchMessageW(ctypes.byref(message))
+    time.sleep(0.01)
+"""
+
+
+@windows_only
+def test_new_windows_go_behind_the_others_once(tmp_path):
+    """Once only: afterwards the author decides where the window is."""
+    import ctypes
+    from cake_minecraft_mcp.system import process_started_ms, send_new_windows_back
+    user32 = ctypes.WinDLL('user32')
+    user32.SetWindowPos.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_int] * 4 + [ctypes.c_uint]
+    user32.GetWindow.restype, user32.GetWindow.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint]
+    children = [subprocess.Popen([sys.executable, '-c', WINDOWS], stdout=subprocess.PIPE, text=True) for _ in range(2)]
+
+    def above(upper, lower):
+        at = upper
+        while at := user32.GetWindow(at, 2):  # the next one below
+            if at == lower:
+                return True
+        return False
+
+    try:
+        (author, _), (game, pid) = (map(int, child.stdout.readline().split()) for child in children)
+        user32.SetWindowPos(author, 1, 0, 0, 0, 0, 0x13)  # to the bottom, so the game's is above it
+        assert above(game, author)
+        front, seen = user32.GetForegroundWindow(), set()
+        send_new_windows_back(pid, process_started_ms(pid) + 60_000, seen)  # another process that had this ID
+        assert above(game, author) and not seen
+        send_new_windows_back(pid, process_started_ms(pid), seen)
+        end = time.monotonic() + 5
+        while not above(author, game) and time.monotonic() < end:
+            time.sleep(0.02)
+        assert above(author, game)
+        assert user32.GetForegroundWindow() == front
+        user32.SetWindowPos(author, 1, 0, 0, 0, 0, 0x13)  # the author wants to see the game
+        assert above(game, author)
+        send_new_windows_back(pid, process_started_ms(pid), seen)
+        time.sleep(0.2)
+        assert above(game, author)
+    finally:
+        for child in children:
+            child.kill()

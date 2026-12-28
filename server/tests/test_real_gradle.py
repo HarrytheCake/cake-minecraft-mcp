@@ -75,8 +75,8 @@ def test_start_click_and_stop(start):
 
 def test_a_version_without_names(start):
     begin = time.monotonic()
-    with pytest.raises(BridgeError, match='no names file for Minecraft 1.20.1') as e:
-        start(version='1.20.1')
+    with pytest.raises(BridgeError, match='no names file for Minecraft 0.1') as e:
+        start(version='0.1')
     assert e.value.code == 'NOT_ON_THIS_VERSION'
     assert time.monotonic() - begin < 40
 

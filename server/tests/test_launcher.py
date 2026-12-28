@@ -573,3 +573,12 @@ def test_a_slot_that_cannot_be_marked_is_freed(setup, monkeypatch):
     with pytest.raises(OSError):
         launcher.start(profile)
     assert slots(setup.root) == []
+
+
+@pytest.mark.parametrize('quiet', [True, False])
+def test_a_quiet_start_sends_the_window_back(setup, monkeypatch, quiet):
+    calls = []
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.send_new_windows_back', lambda pid, started_ms, seen: calls.append((pid, started_ms)))
+    launcher, profile = setup()
+    game = launcher.start(replace(profile, quiet_start=quiet))
+    assert set(calls) == ({tuple(game.identity)} if quiet else set())

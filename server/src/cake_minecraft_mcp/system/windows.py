@@ -21,6 +21,18 @@ kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c
 kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
 
 
+user32 = ctypes.WinDLL('user32', use_last_error=True)
+WINDOW_CALLBACK = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumWindows.argtypes = [WINDOW_CALLBACK, wintypes.LPARAM]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+BOTTOM = 1
+# neither size, place nor focus change, and a window that doesn't answer can't hold us up
+ONLY_ORDER = 0x0001 | 0x0002 | 0x0010 | 0x4000
+
+
 def _started_ms(handle) -> int | None:
     if kernel32.WaitForSingleObject(handle, 0) != STILL_RUNNING:
         return None
@@ -122,6 +134,26 @@ def end_own_console(child: subprocess.Popen, patience_s: float) -> None:
     if child.poll() is None:
         child.kill()
     child.wait(timeout=10)
+
+
+def send_new_windows_back(pid: int, started_ms: int, seen: set[int]) -> None:
+    """Puts this process's windows behind all others, each one once. The one in use stays: the author clicked it."""
+    if not is_same_process(pid, started_ms):
+        return
+    found = []
+
+    def note(window, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value == pid and window not in seen and user32.IsWindowVisible(window):
+            found.append(window)
+        return True
+
+    user32.EnumWindows(WINDOW_CALLBACK(note), 0)
+    for window in found:
+        seen.add(window)
+        if window != user32.GetForegroundWindow():
+            user32.SetWindowPos(window, BOTTOM, 0, 0, 0, 0, ONLY_ORDER)
 
 
 class _MemoryStatus(ctypes.Structure):

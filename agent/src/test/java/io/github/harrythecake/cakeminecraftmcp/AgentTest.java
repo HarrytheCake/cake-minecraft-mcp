@@ -39,8 +39,9 @@ class AgentTest {
 	}
 
 	@AfterEach
-	void end() {
+	void end() throws InterruptedException {
 		process.destroyForcibly();
+		assertTrue(process.waitFor(10, TimeUnit.SECONDS)); // or its out.txt is still open when the folder is deleted
 	}
 
 	List<String> output() throws Exception {
@@ -109,9 +110,12 @@ class AgentTest {
 		Path file = dir.resolve("game.json");
 		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
 		Map<?, ?> game = (Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
-		String click = call(((Double) game.get("port")).intValue(), "click", "{\"x\":10,\"y\":20}").toString();
+		int port = ((Double) game.get("port")).intValue();
+		String click = call(port, "click", "{\"x\":10,\"y\":20}").toString();
 		assertTrue(click.contains("OptionsScreen"), click);
 		assertTrue(output().contains("window [SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0, create 854x480] modifiers 0"), output().toString());
+		call(port, "stop"); // Windows may keep the output of a killed process open for a while
+		assertTrue(process.waitFor(5, TimeUnit.SECONDS));
 	}
 
 	@Test

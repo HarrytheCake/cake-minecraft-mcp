@@ -11,6 +11,7 @@ command_line(command) -> list | str     for Popen; ValueError if an argument can
 start_in_own_console(command, **options) -> Popen   without a window, and so that the next function can ask it to end
 end_own_console(child, patience_s)      ends it and what still belongs to it, first gently. Not what has left it, such as
                                         a Gradle daemon
+send_new_windows_back(pid, started_ms, seen)   puts its windows behind all others, each one once; `seen` remembers them
 """
 import sys
 
@@ -18,13 +19,13 @@ from ..client import BridgeError
 
 if sys.platform == 'win32':
     from .windows import (command_line, end_own_console, end_process, free_memory, is_same_process,
-                          process_started_ms, start_in_own_console, watch_process)
+                          process_started_ms, send_new_windows_back, start_in_own_console, watch_process)
 else:
     def _not_supported(*args):
         raise BridgeError('SYSTEM_NOT_SUPPORTED', f'The launcher only works on Windows so far, not on {sys.platform}.')
 
     command_line = end_own_console = end_process = free_memory = is_same_process = _not_supported
-    process_started_ms = start_in_own_console = watch_process = _not_supported
+    process_started_ms = send_new_windows_back = start_in_own_console = watch_process = _not_supported
 
 __all__ = ['command_line', 'end_own_console', 'end_process', 'free_memory', 'is_same_process',
-           'process_started_ms', 'start_in_own_console', 'watch_process']
+           'process_started_ms', 'send_new_windows_back', 'start_in_own_console', 'watch_process']

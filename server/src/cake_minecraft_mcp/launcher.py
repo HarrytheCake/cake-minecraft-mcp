@@ -15,7 +15,8 @@ from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
 from .slots import Slots
-from .system import command_line, end_process, free_memory, is_same_process, process_started_ms, start_in_own_console
+from .system import (command_line, end_process, free_memory, is_same_process, process_started_ms, send_new_windows_back,
+                     start_in_own_console)
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
@@ -243,6 +244,7 @@ class Launcher:
         self._note(game)
         limit_s = game.profile.start_timeout_s
         end, crashed_at = time.monotonic() + limit_s, None
+        windows: set[int] = set()
         while time.monotonic() < end:
             if game.cancel.is_set():
                 raise BridgeError('START_CANCELLED', f'The start of {game.game_id} was cancelled.')
@@ -257,6 +259,8 @@ class Launcher:
                 elif info := read_answer(game.folder, 'game.json'):
                     game.attach(info)
                     self._note(game, game=game.identity)
+            if game.pid and game.profile.quiet_start:  # the agent only keeps the focus away from them
+                send_new_windows_back(*game.identity, windows)
             if not game.running() and (game.pid or game._build.poll() is not None):
                 game.finish()
                 raise game.early_end_error()
