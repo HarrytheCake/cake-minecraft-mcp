@@ -217,7 +217,8 @@ public final class ClickOperations {
 			result.put("after", game.onMainThread(game::statusNow));
 		} catch (BridgeError e) {
 			if (!"GAME_NOT_RESPONDING".equals(e.code())) throw e;
-			throw new BridgeError(e.code(), "The " + what + " was sent. After that: " + e.getMessage());
+			settled = true;
+			throw new BridgeError(e.code(), "The " + what + (clicker.cancel() ? " was withdrawn. " : " was sent. After that: ") + e.getMessage());
 		} finally {
 			if (!settled) clicker.cancel(); // input reported as failed must not happen later
 		}

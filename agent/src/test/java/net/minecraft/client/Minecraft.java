@@ -28,6 +28,8 @@ public class Minecraft implements Executor {
 	private final Window window = new Window();
 	public Object overlay;
 	public boolean singleplayer;
+	/** What the real game does. Off: a test can have no screen at all. */
+	public boolean titleWithoutWorld;
 	private int idle;
 	private volatile boolean running = true;
 	private final BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
@@ -76,6 +78,7 @@ public class Minecraft implements Executor {
 
 	public void setScreen(Screen next) {
 		if (!Thread.currentThread().getName().equals("main")) throw new IllegalStateException("setScreen on the wrong thread");
+		if (next == null && level == null && titleWithoutWorld) next = new TitleScreen();
 		screen = next;
 		if (next != null) next.init(this, window.getGuiScaledWidth(), window.getGuiScaledHeight());
 	}
@@ -104,6 +107,10 @@ public class Minecraft implements Executor {
 
 	/** 26.4.1 */
 	public class Gui {
+		public void setScreen(Screen next) {
+			Minecraft.this.setScreen(next);
+		}
+
 		public Screen screen() {
 			return screen;
 		}

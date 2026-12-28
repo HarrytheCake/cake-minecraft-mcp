@@ -140,7 +140,7 @@ After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
 
 ## Tools
 
-The agreed eight, plus two **(proposal)**: `mc_status`, and `mc_screen`, because clicking needs to know what is on the screen. They're the same on every version.
+The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. They're the same on every version.
 
 Every tool except `mc_start` takes an optional `game` id. It can be left out while this server runs exactly one game; with more, leaving it out is an error, so an action never lands in the wrong game.
 
@@ -153,6 +153,8 @@ Every tool except `mc_start` takes an optional `game` id. It can be left out whi
 | `mc_screen` | – | Screen class and title; each widget's id, type, text, position and state; container slots |
 | `mc_open_screen` | a key mapping name, or a screen class, or `close` | The screen before and after |
 | `mc_click` | widget or slot id, a widget's text, or x/y in GUI coordinates; button; Shift/Ctrl | Screen before and after |
+| `mc_type` | a text, or one key with Shift/Ctrl; no F keys, and no Ctrl+C, X or V, which use the author's clipboard | Screen before and after, what has the focus |
+| `mc_scroll` | up or down, notches of the wheel, optionally where | Screen before and after |
 | `mc_screenshot` | optional maximum size | The image, and the path of the full-size PNG |
 | `mc_read_chat` | position to read from | New chat lines and the next position |
 | `mc_wait_log` | text or regular expression, time limit, position to read from | The matching line, or a clear timeout |
@@ -290,7 +292,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, so an agent could click its way onto a server; from then on it can only look at the status and stop the game.
-- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
+- **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds or ask about one (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
 - **Java calls (planned)** reach only classes that the profile lists.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.

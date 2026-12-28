@@ -30,13 +30,19 @@ final class ScreenOpener {
 		this.limitMs = limitMs;
 	}
 
-	/** Throws if this version lacks a name that is needed here. */
+	/** Throws if this version lacks a name that opening needs. */
 	void check() {
+		checkClose();
 		Class<?> client = game.client().getClass();
-		names.check(client, "client.screen");
 		names.check(client, "client.keys");
 		names.check(game.type("key.class"), "key.name");
 		names.check(game.type("key.class"), "key.clicks");
+	}
+
+	/** Throws if this version lacks a name that closing needs. */
+	void checkClose() {
+		Class<?> client = game.client().getClass();
+		names.check(client, "client.screen");
 		names.check(game.type("screen.class"), "screen.closes_on_esc");
 		names.check(game.type("screen.class"), "screen.close");
 		names.checkCall(client, "client.set_screen", game.type("screen.class"));
@@ -85,7 +91,7 @@ final class ScreenOpener {
 			}
 		} catch (BridgeError e) {
 			if (!"GAME_NOT_RESPONDING".equals(e.code())) throw e;
-			throw new BridgeError(e.code(), (pressed != null ? "The key was pressed. After that: " : "The game was told to change the screen. After that: ")
+			throw new BridgeError(e.code(), (pressed != null ? "The key was pressed, but is taken back if the game hasn't read it. After that: " : "The game was told to change the screen. After that: ")
 					+ e.getMessage());
 		} finally {
 			if (!settled && pressed != null) game.later(() -> takeBack(pressed)); // a key reported as failed must not work later
@@ -190,6 +196,10 @@ final class ScreenOpener {
 	private void close() {
 		Object screen = game.screen();
 		if (screen == null) throw new BridgeError("NO_SCREEN_OPENED", "There is no screen to close.");
+		if (game.asksAboutWorld()) { // some ignore Esc, and others take it as an answer
+			names.call(game.client().getClass(), game.client(), "client.set_screen", new Object[] {null});
+			return;
+		}
 		Class<?> type = game.type("screen.class");
 		if (!(Boolean) names.follow(type, screen, "screen.closes_on_esc")) {
 			throw unsupported("This screen ignores Esc. Click one of its buttons instead.");

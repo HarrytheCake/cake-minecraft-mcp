@@ -201,6 +201,17 @@ class World:
             threading.Timer(0.1, os._exit, [1]).start()
         return result
 
+    def type(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        focused = {'type': 'EditBox', 'text': 'Name', 'value': args['text']} if 'text' in args else None
+        return {'before': self.status(), 'after': self.status(), 'focused': focused}
+
+    def scroll(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        return {'before': self.status(), 'after': self.status()} | ({'at': {'text': args['text']}} if 'text' in args else {})
+
     def open_screen(self, args):
         before = self.status()
         if 'key' in args:
@@ -328,7 +339,8 @@ def operate(op: str, args: dict) -> dict:
     if op == 'refuse':
         raise Refused('NOT_IN_WORLD', 'Open a world first.')
     return {'status': odd_status, 'stop': stop, 'mods': mods, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
-            'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'command': lambda: world.command(args),
+            'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'type': lambda: world.type(args),
+            'scroll': lambda: world.scroll(args), 'command': lambda: world.command(args),
             'open_screen': lambda: world.open_screen(args)}[op]()
 
 

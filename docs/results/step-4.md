@@ -27,3 +27,10 @@ The self-tests as they are, one start each, all passed:
 | CakeBook, one page | 65 s | 115 lines | For one page in one language: that it opens and isn't empty |
 | CakeChat | 63 s | 351 lines | No: nothing right-clicks a tab |
 | CakeDisplay | 68 s | 247 lines | No: it sets the hide list in code and never opens the page |
+
+## What the first try with the bridge showed
+
+- **Check 1 stopped after the top of each page.** The bridge couldn't scroll. Links to a heading don't help: CakeBook opens them at the top of the page.
+- **Check 2 stopped at the "Add a channel tab" screen.** Its Add button stays off until a name is typed, and the bridge couldn't type.
+
+So the bridge got two more tools before the checks went on: `mc_type` and `mc_scroll`.

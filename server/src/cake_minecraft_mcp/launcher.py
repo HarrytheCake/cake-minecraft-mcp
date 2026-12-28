@@ -361,8 +361,8 @@ class Launcher:
                     waits_at, waits_since = screen, time.monotonic()
                 elif screen and open_world and time.monotonic() - waits_since > WORLD_WAIT_S:
                     raise BridgeError('WORLD_NOT_OPENED', f'The game has shown {screen} for {WORLD_WAIT_S} s instead of the world. '
-                                                          f'Start without open_world and use mc_screen to see what it asks, or '
-                                                          f'ask the author to open the template world once in this version.')
+                                                          f'If it asks something, only the author can answer: ask them to open '
+                                                          f'the template world once in this version.')
             game.cancel.wait(0.25)
         if not game.state_unknown:
             raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')

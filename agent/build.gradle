@@ -47,6 +47,14 @@ def setUp = { Test t, int version ->
 	t.systemProperty 'protocol.dir', protocolDir
 	t.jvmArgumentProviders.add({ ["-Dagent.jar=${agentJar.get().asFile.path}".toString()] } as CommandLineArgumentProvider)
 	t.testLogging { events 'failed'; exceptionFormat = 'full' }
+	// the tests' game folder, with the marker of the bridge's own world
+	def folder = layout.buildDirectory.dir("game-${t.name}").get().asFile
+	t.workingDir = folder
+	t.doFirst {
+		def world = new File(folder, 'saves/cake-minecraft-mcp')
+		world.mkdirs()
+		new File(world, 'cake-minecraft-mcp-copy.txt').text = 'test'
+	}
 	t.outputs.upToDateWhen { false }
 	t.afterSuite { desc, result ->
 		if (!desc.parent) println "Java ${version}: ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped"

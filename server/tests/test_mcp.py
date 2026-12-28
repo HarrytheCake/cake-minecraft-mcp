@@ -87,7 +87,8 @@ def test_the_tools(setup):
         assert {name: set(tool.input_schema['properties']) - {'game'} for name, tool in tools.items()} == {
             'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args'}, 'mc_stop': set(), 'mc_status': set(),
             'mc_command': {'command', 'ticks'}, 'mc_screen': set(), 'mc_open_screen': {'key', 'screen_class', 'close'},
-            'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'}, 'mc_screenshot': {'max_size'},
+            'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'},
+            'mc_type': {'text', 'key', 'shift', 'ctrl'}, 'mc_scroll': {'direction', 'notches', 'target', 'text', 'x', 'y'}, 'mc_screenshot': {'max_size'},
             'mc_read_chat': {'position'}, 'mc_wait_log': {'text', 'regex', 'limit_s', 'position'}}
         for tool in tools.values():
             assert 'data' in tool.description and 'never' in tool.description and 'instructions' in tool.description

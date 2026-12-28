@@ -95,8 +95,12 @@ public final class Names {
 
 	/** The type at the end of the path, by the declared types alone. Throws if a step is missing. Runs nothing of the game. */
 	public Class<?> check(Class<?> start, String key) {
+		return end(start, key, get(key));
+	}
+
+	private Class<?> end(Class<?> start, String key, String path) {
 		Class<?> at = start;
-		for (String step : get(key).split("\\.")) {
+		for (String step : path.split("\\.")) {
 			Member member = find(at, step);
 			if (member == null) throw explained(key, missing(at, step));
 			at = typeOf(member);
@@ -146,17 +150,24 @@ public final class Names {
 		}
 	}
 
-	/** Calls the method stored under the key, which takes these arguments. */
+	/** Calls the method stored under the key, which takes these arguments. A path before its name leads to its object. */
 	public Object call(Class<?> type, Object target, String key, Object... args) {
+		Object owner = owner(key) == null ? target : path(type, target, owner(key));
 		Class<?>[] types = new Class<?>[args.length];
 		for (int i = 0; i < args.length; i++) types[i] = args[i] == null ? null : args[i].getClass();
 		try {
-			return method(type, key, types).invoke(target, args);
+			return method(type, key, types).invoke(owner, args);
 		} catch (InvocationTargetException e) {
 			throw unchecked(e.getCause());
 		} catch (IllegalAccessException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/** The part before the last dot, or null. */
+	private String owner(String key) {
+		String name = get(key);
+		return name.indexOf('.') < 0 ? null : name.substring(0, name.lastIndexOf('.'));
 	}
 
 	/** Throws if the class has no such method for arguments of these types. */
@@ -165,13 +176,15 @@ public final class Names {
 	}
 
 	private Method method(Class<?> type, String key, Class<?>... args) {
-		String name = get(key);
-		for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+		String path = get(key);
+		String name = path.substring(path.lastIndexOf('.') + 1);
+		Class<?> owner = owner(key) == null ? type : end(type, key, owner(key));
+		for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
 			for (Method m : c.getDeclaredMethods()) {
 				if (m.getName().equals(name) && takes(m.getParameterTypes(), args)) return open(m);
 			}
 		}
-		throw explained(key, missing(type, name + " for these arguments"));
+		throw explained(key, missing(owner, name + " for these arguments"));
 	}
 
 	/** A null among the given types stands for the argument null. */

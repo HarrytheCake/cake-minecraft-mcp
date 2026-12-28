@@ -128,6 +128,24 @@ class AgentTest {
 	}
 
 	@Test
+	void onlyTheProfileAllowsOtherWorlds() throws Exception {
+		for (boolean allowed : new boolean[] {false, true}) {
+			Path folder = Files.createDirectory(dir.resolve("s" + allowed));
+			Files.write(folder.resolve("session.json"), ("{\"protocol\":1,\"game_id\":\"a-1\",\"token\":\"" + TOKEN + "\",\"mc_version\":\"1.20.4\","
+					+ "\"names\":\"mojang\",\"options\":{\"allow_other_worlds\":" + allowed + "}}").getBytes(StandardCharsets.UTF_8));
+			launch(folder);
+			Path file = folder.resolve("game.json");
+			for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
+			int port = ((Double) ((Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8))).get("port")).intValue();
+			call(port, "open_screen", "{\"class\":\"net.minecraft.client.gui.screens.worldselection.SelectWorldScreen\"}");
+			String click = call(port, "click", "{\"x\":10,\"y\":20}").toString();
+			assertEquals(!allowed, click.contains("OTHER_WORLD"), click);
+			call(port, "stop");
+			assertTrue(process.waitFor(5, TimeUnit.SECONDS));
+		}
+	}
+
+	@Test
 	void withoutASessionTheGameRunsNormally() throws Exception {
 		launch(dir.resolve("missing"), "end");
 		assertTrue(process.waitFor(10, TimeUnit.SECONDS));

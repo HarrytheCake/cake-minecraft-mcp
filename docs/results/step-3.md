@@ -53,12 +53,23 @@ Not changed:
 - A log position past the end starts again from the beginning of the log.
 - A match far inside a very long line is found, but the shown line is cut before it. `log_file` has all of it.
 
+## The world limit: second review
+
+A fresh reviewer found no way for an agent to reach another world by itself, but three gaps. Fixed:
+
+- **Questions about a world** (delete it? open it without a backup? repair it?) show before a world is open, so the bridge took them for plain menus. Now they can't be clicked, and closing them leads to the title screen without an answer. A mod's own question in the main menu is refused too, because it uses the same screen.
+- **The marker file counts,** not only the folder's name. Delete it to keep the copy.
+- **Closing works on 1.20.1, 1.21.1 and 26.4.1 as well.** Before, the list of worlds was a dead end there.
+- Smaller ones: Realms counts as a world screen; a click that was withdrawn is no longer called "sent"; the time limit for regular expressions covers reading the pattern; wrong advice in `WORLD_NOT_OPENED`.
+
+Known limits: a mod's own world list that isn't based on Minecraft's isn't recognised. The game handles a click a moment after the bridge has checked the screen, so a screen that opens by itself in that moment gets the click.
+
 ## Good to know
 
 - `ConnectScreen` counts as `menu`. The refusal starts when the game has a connection to the server.
 - An agent can click its way through the multiplayer menu onto a server. After that, only status and stop work.
 - Chat lines from a server stay in the log. After leaving the server they can be read.
 - The copied world is replaced at each start with `open_world`, also if somebody built in it.
-- **Your own worlds are left alone,** added after the review: commands, keys and clicks are refused with `OTHER_WORLD` in every world but the copy, and in the list of worlds. `allow_other_worlds = true` in the profile lifts that; an agent can't.
-- No tool types into text boxes yet, and none opens the pause menu.
+- **Your own worlds are left alone,** added after the review: commands, keys and clicks are refused with `OTHER_WORLD` in every world but the copy, and in the list of worlds. `allow_other_worlds = true` in the profile lifts that; the tools can't.
+- No tool opens the pause menu. Typing and scrolling came with [step 4](step-4.md).
 - On the other four versions, commands and screens are `not_available`. `open_world` isn't tested there.

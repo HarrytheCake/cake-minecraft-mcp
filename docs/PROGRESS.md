@@ -5,7 +5,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | Step | State |
 |---|---|
 | 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
-| World limit (after step 3) | Built and tested; review running |
+| World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)); final tests, then push |
 | 4 Compare with today's method | Started |
 | 5 `mc_use` and `mc_call` | – |
 | 6 Names check, other four versions, KubeJS | – |
@@ -16,7 +16,8 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 - [x] 4a Choose three real checks and write down what each must find
 - [ ] 4b Today's method: time and game starts for each (self-tests as they are: done, 63 to 68 s each)
-- [ ] 4c The bridge: the same
+- [ ] 4c The bridge: the same. First try: scrolling and typing were missing
+- [x] `mc_type` and `mc_scroll` on 1.20.4 (the agent part should fit 1.13 to 26.2), agent and server
 - [ ] 4d `results/step-4.md`, decide whether to go on
 - [ ] 4e Review, fixes, push
 

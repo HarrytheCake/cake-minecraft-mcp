@@ -73,6 +73,31 @@ def test_the_mods_are_not_known_everywhere(setup):
     setup.run(work)
 
 
+def test_typing_and_scrolling(setup):
+    setup.profile()
+
+    async def work(client):
+        await ok(client, 'mc_start', profile='fake')
+        typed = await ok(client, 'mc_type', text=' Größe 🍰')
+        assert typed['focused'] == {'type': 'EditBox', 'text': 'Name', 'value': ' Größe 🍰'} and typed['after']['screen'] == 'TitleScreen'
+        assert 'not_available' not in typed['before'] and 'log_position' in typed
+        assert (await ok(client, 'mc_type', key='enter', shift=True))['focused'] is None
+        await ok(client, 'mc_scroll')
+        await ok(client, 'mc_scroll', direction='up', notches=10, x=5, y=6.5)
+        assert (await ok(client, 'mc_scroll', text='Options...'))['at']['text'] == 'Options...'
+        assert clicks(setup, 'fake-1') == [
+            {'text': ' Größe 🍰', 'shift': False, 'ctrl': False}, {'key': 'enter', 'shift': True, 'ctrl': False}, {'amount': -3},
+            {'amount': 10, 'x': 5, 'y': 6.5, 'unit': 'gui'}, {'amount': -3, 'text': 'Options...'}]
+        for wrong in ({}, {'text': 'a', 'key': 'enter'}):
+            assert (await error(client, 'mc_type', **wrong))['code'] == 'BAD_REQUEST'
+        for wrong in ({'x': 1}, {'x': 1, 'y': 1, 'target': '1.0'}, {'text': 'a', 'target': '1.0'}):
+            assert (await error(client, 'mc_scroll', **wrong))['code'] == 'BAD_REQUEST'
+        await refused(client, 'mc_scroll', 'direction', direction='left')
+        await refused(client, 'mc_scroll', 'notches', notches=0)
+        assert len(clicks(setup, 'fake-1')) == 5
+    setup.run(work)
+
+
 def test_clicks(setup):
     setup.profile()
 
@@ -275,6 +300,7 @@ def test_waiting_while_the_game_is_busy(setup):
 
 
 EVERY_ACTION = [('mc_command', {'command': 'list'}), ('mc_screen', {}), ('mc_open_screen', {'close': True}), ('mc_click', {'x': 1, 'y': 1}),
+                ('mc_type', {'text': 'a'}), ('mc_scroll', {}),
                 ('mc_screenshot', {}), ('mc_read_chat', {'position': 0}), ('mc_wait_log', {'text': 'Loading', 'position': 0})]
 
 

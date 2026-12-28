@@ -15,6 +15,7 @@ POLL_S = 0.05
 STILL_S = 3  # a world whose time stands still for so long is paused
 SLOW_TICK_S = 0.2  # four times as long as normal
 BUTTONS = {'left': 0, 'right': 1, 'middle': 2}
+ONE_PLACE = 'Give exactly one of `target`, `text`, and `x` with `y`.'
 
 
 def ask_singleplayer(game: GameHandle) -> dict:
@@ -159,12 +160,28 @@ def open_screen(game: GameHandle, key: str | None, screen_class: str | None, clo
 
 def click(game: GameHandle, target: str | None, text: str | None, x: float | None, y: float | None, button: str,
           shift: bool, ctrl: bool) -> dict:
+    place = _place(target, text, x, y)
+    if not place:
+        raise BridgeError('BAD_REQUEST', ONE_PLACE)
+    return _act(game, 'click', place | {'button': BUTTONS[button], 'shift': shift, 'ctrl': ctrl})
+
+
+def scroll(game: GameHandle, direction: str, notches: int, target: str | None, text: str | None, x: float | None, y: float | None) -> dict:
+    return _act(game, 'scroll', _place(target, text, x, y) | {'amount': notches if direction == 'up' else -notches})
+
+
+def _place(target: str | None, text: str | None, x: float | None, y: float | None) -> dict:
+    """Empty if none is given."""
     given = {name: value for name, value in {'target': target, 'text': text, 'x': x, 'y': y}.items() if value is not None}
-    if set(given) not in ({'target'}, {'text'}, {'x', 'y'}):
-        raise BridgeError('BAD_REQUEST', 'Give exactly one of `target`, `text`, and `x` with `y`.')
-    if 'x' in given:
-        given['unit'] = 'gui'
-    return _act(game, 'click', given | {'button': BUTTONS[button], 'shift': shift, 'ctrl': ctrl})
+    if set(given) not in (set(), {'target'}, {'text'}, {'x', 'y'}):
+        raise BridgeError('BAD_REQUEST', ONE_PLACE)
+    return given | ({'unit': 'gui'} if 'x' in given else {})
+
+
+def type_in(game: GameHandle, text: str | None, key: str | None, shift: bool, ctrl: bool) -> dict:
+    if (text is None) == (key is None):
+        raise BridgeError('BAD_REQUEST', 'Give exactly one of `text` and `key`.')
+    return _act(game, 'type', ({'key': key} if text is None else {'text': text}) | {'shift': shift, 'ctrl': ctrl})
 
 
 def _act(game: GameHandle, operation: str, args: dict) -> dict:

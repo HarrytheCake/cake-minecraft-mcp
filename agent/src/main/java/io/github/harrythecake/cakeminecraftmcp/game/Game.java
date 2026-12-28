@@ -2,6 +2,7 @@ package io.github.harrythecake.cakeminecraftmcp.game;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.Log;
+import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -21,6 +22,8 @@ public final class Game {
 	private static final long REPEAT_MS = 250;
 	/** The folder of the bridge's copy of a world, the same as in the server's worldcopy.py. */
 	private static final String OUR_WORLD = "cake-minecraft-mcp";
+	/** Shows that the bridge made it. An author who wants to keep it deletes this file. The run folder is the working directory. */
+	private static final File MARKER = new File("saves/" + OUR_WORLD + "/cake-minecraft-mcp-copy.txt");
 
 	private final Names names;
 	private final Object client;
@@ -139,9 +142,11 @@ public final class Game {
 		try {
 			if (shows("client.world_screens")) {
 				why = "This screen can change or delete the author's worlds. mc_open_screen with close leaves it.";
+			} else if (asksAboutWorld() && !(Boolean) names.follow(client, "client.singleplayer")) {
+				why = "This question can be about one of the author's worlds, so only the author can answer it. mc_open_screen with close leaves it.";
 			} else if (names.follow(client, "client.level") == null && !(Boolean) names.follow(client, "client.singleplayer")) {
 				return;
-			} else if (OUR_WORLD.equals(names.follow(client, "client.world_folder"))) {
+			} else if (OUR_WORLD.equals(names.follow(client, "client.world_folder")) && MARKER.isFile()) {
 				return;
 			} else {
 				why = "The open world isn't the bridge's copy, so it isn't changed. Start the game with open_world.";
@@ -150,6 +155,11 @@ public final class Game {
 			why = "The bridge can't tell which world is open, so it changes nothing.";
 		}
 		throw new BridgeError("OTHER_WORLD", why + " Only the author can allow other worlds, with allow_other_worlds = true in the profile.");
+	}
+
+	/** A question that may delete or change a world. It shows before one is open. Main thread only. */
+	boolean asksAboutWorld() {
+		return names.follow(client, "client.level") == null && shows("client.world_questions");
 	}
 
 	/** Runs the work after everything the main thread already has to do. Doesn't wait, and is never cancelled. */

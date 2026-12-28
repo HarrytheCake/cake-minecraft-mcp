@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.junit.jupiter.api.AfterEach;
@@ -169,6 +173,49 @@ class GameTest {
 		client.screen = new SelectWorldScreen() {}; // it has a Delete button
 		assertEquals("OTHER_WORLD", changing(game));
 		assertEquals("ok", changing(new Game(NamesTest.changed("a", "b"), client, true)));
+	}
+
+	/** They show before a world is open, so nobody can say which world they are about. */
+	@Test
+	void questionsAboutAWorldAreNotAnswered() {
+		client.screen = new ConfirmScreen() {};
+		assertEquals("OTHER_WORLD", changing(game));
+		assertEquals("ok", changing(new Game(NamesTest.changed("a", "b"), client, true)));
+		client.level = new ClientLevel();
+		client.singleplayer = true;
+		assertEquals("ok", changing(game)); // in our world a mod may ask what it likes
+	}
+
+	/** The author deletes the marker to keep the world, or has one with this name. */
+	@Test
+	void aWorldWithoutOurMarkerIsNotOurs() throws Exception {
+		client.level = new ClientLevel();
+		client.singleplayer = true;
+		Path marker = Paths.get("saves", "cake-minecraft-mcp", "cake-minecraft-mcp-copy.txt");
+		byte[] text = Files.readAllBytes(marker); // made by the build
+		Files.delete(marker);
+		try {
+			assertEquals("OTHER_WORLD", changing(game));
+		} finally {
+			Files.write(marker, text);
+		}
+		assertEquals("ok", changing(game));
+	}
+
+	/** Whether these classes exist is checked against the real games by the names check. */
+	@Test
+	void everyVersionKnowsTheScreensThatChangeWorlds() {
+		for (String version : new String[] {"1.12.2", "1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
+			boolean old = version.equals("1.12.2");
+			Names names = Names.load(version, old ? "mcp" : "mojang");
+			String all = names.get("client.world_screens") + "," + names.get("client.world_questions") + ",";
+			for (String part : old ? new String[] {".GuiWorldSelection", ".GuiCreateWorld", ".GuiWorldEdit", ".GuiYesNo"}
+					: new String[] {".SelectWorldScreen", ".CreateWorldScreen", ".EditWorldScreen", ".OptimizeWorldScreen", ".RealmsMainScreen",
+							".ConfirmScreen", ".BackupConfirmScreen", ".DatapackLoadFailureScreen"}) {
+				assertTrue(all.contains(part + ","), version + part);
+			}
+			assertEquals(!old && !version.equals("1.20.1"), all.contains(".RecoverWorldDataScreen,"), version);
+		}
 	}
 
 	@Test

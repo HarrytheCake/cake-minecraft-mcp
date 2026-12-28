@@ -35,7 +35,12 @@ public final class GameOperations {
 	public void addTo(Map<String, Operation> operations) {
 		add(operations, "screen", screens::check, args -> screens.read());
 		add(operations, "command", () -> game.names().checkCall(connection(), "connection.command", String.class), this::command);
-		add(operations, "open_screen", opener::check, opener::open);
+		game.needs("open_screen", opener::check);
+		game.needs("close_screen", opener::checkClose); // the way out of a screen that is refused, also where nothing can be opened
+		operations.put("open_screen", args -> {
+			game.require(Args.flag(args, "close") ? "close_screen" : "open_screen");
+			return opener.open(args);
+		});
 		add(operations, "mods", () -> fabric("FabricLoader"), args -> mods());
 	}
 

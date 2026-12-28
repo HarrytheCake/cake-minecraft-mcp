@@ -349,6 +349,7 @@ class ClickOperationsTest {
 
 	@Test
 	void aTimeoutAfterTheClickSaysThatItWasSent() {
+		clicker.canCancel = false;
 		add(new Game(Names.load("1.20.4", "mojang"), client, 100));
 		clicker.onClick = () -> {
 			try {
@@ -360,6 +361,23 @@ class ClickOperationsTest {
 		BridgeError e = assertThrows(BridgeError.class, () -> click("x", 1.0, "y", 1.0));
 		assertEquals("GAME_NOT_RESPONDING", e.code());
 		assertTrue(e.getMessage().startsWith("The click was sent."), e.getMessage());
+	}
+
+	@Test
+	void aTimeoutBeforeTheGameReadsTheClickSaysThatItWasWithdrawn() {
+		add(new Game(Names.load("1.20.4", "mojang"), client, 100));
+		clicker.read = false;
+		clicker.onClick = () -> {
+			try {
+				Thread.sleep(400);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		};
+		BridgeError e = assertThrows(BridgeError.class, () -> click("x", 1.0, "y", 1.0));
+		assertEquals("GAME_NOT_RESPONDING", e.code());
+		assertTrue(e.getMessage().startsWith("The click was withdrawn."), e.getMessage());
+		assertEquals(1, clicker.cancelled);
 	}
 
 	@Test

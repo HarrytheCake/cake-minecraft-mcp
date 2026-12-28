@@ -1,4 +1,5 @@
 """A pattern from an agent may need years. It must not hold up the server."""
+import json
 import subprocess
 import sys
 import threading
@@ -62,6 +63,15 @@ def test_a_slow_pattern_ends_even_if_nobody_ends_it():
     begin = time.monotonic()
     result = subprocess.run([sys.executable, '-I', '-S', str(program), '1'], timeout=20, capture_output=True,
                             input=b'"(a+)+$"\n["' + b'a' * 60 + b'b"]\n', creationflags=subprocess.CREATE_NO_WINDOW)
+    assert result.returncode and time.monotonic() - begin < 10
+
+
+def test_a_pattern_that_is_slow_to_read_ends_even_if_nobody_ends_it():
+    program = Path(matcher_module.__file__).with_name('matcher_process.py')
+    pattern = '(?i)' + '[a-\U0010ffff]' * 20_000
+    begin = time.monotonic()
+    result = subprocess.run([sys.executable, '-I', '-S', str(program), '1'], timeout=30, capture_output=True,
+                            input=json.dumps(pattern).encode() + b'\n', creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode and time.monotonic() - begin < 10
 
 

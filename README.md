@@ -47,6 +47,8 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 | `mc_screen` | Lists the open screen's buttons, text boxes and item slots |
 | `mc_open_screen` | Opens a screen by its key or class name, or closes it |
 | `mc_click` | Clicks a button or slot, by id, text or position, also with Shift or Ctrl |
+| `mc_type` | Types text or presses a key such as Enter in the open screen |
+| `mc_scroll` | Turns the mouse wheel |
 | `mc_screenshot` | Shows the game's picture and where the full-size file is |
 | `mc_read_chat` | The chat lines since the last look |
 | `mc_wait_log` | Waits for a text or regular expression in the game's log |
@@ -69,8 +71,8 @@ Give two profiles to test two games at once.
 - It ends only games it started itself: process number and start time must both match.
 - In the run folder it changes five entries of `options.txt` and keeps a copy of your first one as `options.txt.before-bridge`.
 - **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused.
-- Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it.
-- **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. An agent can't set it.
+- Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it. Delete the marker to keep that world: then the bridge leaves it alone.
+- **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. The tools can't set it.
 - A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.

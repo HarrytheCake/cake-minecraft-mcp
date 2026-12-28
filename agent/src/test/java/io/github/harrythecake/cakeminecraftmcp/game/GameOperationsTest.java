@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import org.junit.jupiter.api.AfterEach;
@@ -339,6 +341,25 @@ class GameOperationsTest {
 		other.shutdown();
 	}
 
+	/** Clicks work there too, so an agent can get into the list of worlds, where nothing but closing is allowed. */
+	@Test
+	void everyNewerVersionCanCloseAScreen() throws Exception {
+		client.titleWithoutWorld = true;
+		for (String version : new String[] {"1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
+			use(new Game(Names.load(version, "mojang"), client));
+			for (Screen screen : new Screen[] {new SelectWorldScreen(), new ConfirmScreen()}) { // the second ignores Esc
+				game.onMainThread(() -> {
+					client.setScreen(screen);
+					return null;
+				});
+				assertEquals("TitleScreen", ((Map<?, ?>) run("open_screen", "close", true).get("after")).get("screen"), version);
+			}
+		}
+		use(new Game(Names.load("1.12.2", "mcp"), client));
+		assertTrue(game.status().get("not_available").toString().contains("operation=close_screen"));
+		assertEquals("NOT_ON_THIS_VERSION", code("open_screen", "close", true));
+	}
+
 	@Test
 	void aVersionWithoutTheNamesSaysSo() {
 		use(new Game(Names.load("1.20.1", "mojang"), client));
@@ -346,7 +367,7 @@ class GameOperationsTest {
 		assertEquals("[screen, command, open_screen]", Arrays.toString(missing.stream().map(m -> ((Map<?, ?>) m).get("operation")).toArray()));
 		assertEquals("NOT_ON_THIS_VERSION", code("screen"));
 		assertEquals("NOT_ON_THIS_VERSION", code("command", "command", "time set day"));
-		assertEquals("NOT_ON_THIS_VERSION", code("open_screen", "close", true));
+		assertEquals("NOT_ON_THIS_VERSION", code("open_screen", "key", "key.inventory"));
 		use(new Game(Names.load("1.20.4", "mojang"), client));
 		assertEquals(Collections.emptyList(), game.status().get("not_available"));
 	}
