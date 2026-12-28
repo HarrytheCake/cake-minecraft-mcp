@@ -9,6 +9,7 @@ public class FakeMain {
 		game.screen = new Minecraft.TitleScreen();
 		System.out.println("init by " + Minecraft.INIT_THREAD);
 		org.lwjgl.sdl.SDLMouse.SDL_SetWindowRelativeMouseMode(90, true);
+		System.out.println("properties " + System.getProperties().values().stream().allMatch(v -> v instanceof String));
 		System.out.println("mouse " + org.lwjgl.sdl.SDLMouse.CALLS);
 		if (args.length > 0) {
 			game.execute(() -> game.stop());

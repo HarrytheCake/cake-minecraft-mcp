@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -21,7 +23,7 @@ import org.junit.jupiter.api.Test;
 
 class InputTransformerTest {
 	/** Loads one stand-in library through the transformer. Its classes can't see the agent's, as in the real game. */
-	static final class Library extends ClassLoader {
+	final class Library extends ClassLoader {
 		private final String[] prefixes;
 
 		Library(String... prefixes) {
@@ -38,7 +40,7 @@ class InputTransformerTest {
 				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 				for (int b; (b = in.read()) >= 0; ) bytes.write(b);
 				byte[] original = bytes.toByteArray();
-				byte[] changed = new InputTransformer().transform(this, path, null, null, original);
+				byte[] changed = new InputTransformer(hooks).transform(this, path, null, null, original);
 				byte[] used = changed == null ? original : changed;
 				return defineClass(name, used, 0, used.length);
 			} catch (java.io.IOException e) {
@@ -74,7 +76,7 @@ class InputTransformerTest {
 
 	@AfterEach
 	void remove() {
-		System.getProperties().remove(Hooks.KEY);
+		Hooks.installed = null;
 	}
 
 	Object callback(String type, List<String> seen) throws Exception {
@@ -82,6 +84,32 @@ class InputTransformerTest {
 			if (m.getName().equals("invoke")) seen.add(Arrays.toString(args));
 			return null;
 		});
+	}
+
+	/** The clicker once the game has loaded this library. */
+	Clicker clicker(Library library) throws Exception {
+		library.loadClass(library == glfw ? GLFW : library == lwjgl2 ? MOUSE : SDL + "SDLEvents");
+		return Clicker.of(hooks);
+	}
+
+	@Test
+	void theLibraryTheGameLoadedIsUsed() throws Exception {
+		// all three are in the class path
+		Library all = new Library("org.lwjgl.");
+		Clicker clicker = Clicker.of(hooks);
+		assertEquals("NO_WINDOW", assertThrows(BridgeError.class, clicker::windowSize).code());
+		all.loadClass(MOUSE);
+		assertEquals(Lwjgl2Clicker.class, Clicker.find(hooks).getClass());
+		all.loadClass(GLFW);
+		assertEquals(GlfwClicker.class, Clicker.find(hooks).getClass());
+		all.loadClass(SDL + "SDLEvents");
+		assertEquals(SdlClicker.class, Clicker.find(hooks).getClass());
+
+		// a mod's controller support loaded SDL, but the game's window is GLFW's
+		Object callback = Proxy.newProxyInstance(all, new Class<?>[] {all.loadClass("org.lwjgl.glfw.GLFWCursorPosCallbackI")}, (p, m, args) -> null);
+		all.call(GLFW, "glfwSetCursorPosCallback", 7L, callback);
+		assertEquals(GlfwClicker.class, Clicker.find(hooks).getClass());
+		assertArrayEquals(new int[] {854, 480}, clicker.windowSize());
 	}
 
 	@Test
@@ -92,7 +120,7 @@ class InputTransformerTest {
 		glfw.call(GLFW, "glfwSetMouseButtonCallback", 7L, callback("GLFWMouseButtonCallbackI", seen));
 		assertEquals("[cursor callback 3, cursor callback 7, button callback 7]", glfw.get(GLFW, "CALLS").toString());
 
-		Clicker clicker = Clicker.find(glfw, hooks);
+		Clicker clicker = clicker(glfw);
 		assertArrayEquals(new int[] {854, 480}, clicker.windowSize());
 		clicker.click(10.5, 20, 1);
 		assertEquals(Arrays.asList("[7, 10.5, 20.0]", "[7, 1, 1, 0]", "[7, 1, 0, 0]"), seen);
@@ -112,7 +140,7 @@ class InputTransformerTest {
 	@SuppressWarnings("unchecked")
 	void lwjgl2ReadsTheClickBeforeTheRealMouse() throws Exception {
 		((Queue<int[]>) lwjgl2.get(MOUSE, "REAL")).add(new int[] {-1, 5, 6});
-		Clicker clicker = Clicker.find(lwjgl2, hooks);
+		Clicker clicker = clicker(lwjgl2);
 		assertArrayEquals(new int[] {854, 480}, clicker.windowSize());
 		clicker.click(10, 20, 0);
 
@@ -131,7 +159,7 @@ class InputTransformerTest {
 
 	@Test
 	void aWithdrawnLwjgl2ClickNeverHappens() throws Exception {
-		Clicker clicker = Clicker.find(lwjgl2, hooks);
+		Clicker clicker = clicker(lwjgl2);
 		clicker.click(10, 20, 0);
 		assertTrue(clicker.cancel());
 		assertEquals(false, lwjgl2.call(MOUSE, "next"));
@@ -139,7 +167,7 @@ class InputTransformerTest {
 
 	@Test
 	void aHalfReadLwjgl2ClickIsStillReleased() throws Exception {
-		Clicker clicker = Clicker.find(lwjgl2, hooks);
+		Clicker clicker = clicker(lwjgl2);
 		clicker.click(10, 20, 0);
 		assertEquals(true, lwjgl2.call(MOUSE, "next"));
 		assertFalse(clicker.cancel());
@@ -157,7 +185,7 @@ class InputTransformerTest {
 
 	@Test
 	void sdlClickIsPushedToTheGamesQueue() throws Exception {
-		Clicker clicker = Clicker.find(sdl, hooks);
+		Clicker clicker = clicker(sdl);
 		assertArrayEquals(new int[] {854, 480}, clicker.windowSize());
 		clicker.click(10.5, 20, 1); // right is 3 in SDL
 		assertEquals("[move window 1090 x 10.5 y 20.0, 1025 window 1090 button 3 down true clicks 1 x 10.5 y 20.0, "
@@ -166,6 +194,18 @@ class InputTransformerTest {
 		assertTrue(clicker.pending());
 		((Queue<?>) sdl.get(SDL + "SDLEvents", "QUEUE")).clear();
 		assertFalse(clicker.pending());
+	}
+
+	@Test
+	void aRefusedSdlClickIsAnErrorAndLeavesNothingBehind() throws Exception {
+		for (int type : new int[] {1024, 1025, 1026}) {
+			Clicker clicker = clicker(sdl);
+			sdl.loadClass(SDL + "SDLEvents").getField("refused").setInt(null, type);
+			BridgeError e = assertThrows(BridgeError.class, () -> clicker.click(10, 20, 0));
+			assertEquals("CLICK_REFUSED", e.code());
+			assertFalse(clicker.pending(), "a button stays pressed"); // refused at the release: the press is taken back
+			assertEquals(0, sdl.get(SDL + "SDL_Event", "open"));
+		}
 	}
 
 	@Test
@@ -178,9 +218,9 @@ class InputTransformerTest {
 	@Test
 	void aMinimisedWindowHasNoSize() throws Exception {
 		sdl.loadClass(SDL + "SDLVideo").getField("flags").setLong(null, 0x40);
-		assertArrayEquals(new int[] {0, 0}, Clicker.find(sdl, hooks).windowSize());
+		assertArrayEquals(new int[] {0, 0}, clicker(sdl).windowSize());
 		lwjgl2.loadClass("org.lwjgl.opengl.Display").getField("visible").setBoolean(null, false);
-		assertArrayEquals(new int[] {0, 0}, Clicker.find(lwjgl2, hooks).windowSize());
+		assertArrayEquals(new int[] {0, 0}, clicker(lwjgl2).windowSize());
 	}
 
 	@Test
@@ -205,8 +245,8 @@ class InputTransformerTest {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true));
 		try {
-			assertNull(new InputTransformer().transform(null, "org/lwjgl/glfw/GLFW", null, null, new byte[] {1, 2, 3}));
-			assertNull(new InputTransformer().transform(null, "some/other/Type", null, null, new byte[] {1, 2, 3}));
+			assertNull(new InputTransformer(hooks).transform(null, "org/lwjgl/glfw/GLFW", null, null, new byte[] {1, 2, 3}));
+			assertNull(new InputTransformer(hooks).transform(null, "some/other/Type", null, null, new byte[] {1, 2, 3}));
 		} finally {
 			System.setErr(err);
 		}

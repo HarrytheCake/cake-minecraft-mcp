@@ -19,9 +19,10 @@ import org.objectweb.asm.Type;
 
 /** Lets the bridge send clicks and stops the game from capturing the real mouse. Without {@link Hooks} nothing changes. */
 public final class InputTransformer implements ClassFileTransformer {
-	private static final String GLFW = "org/lwjgl/glfw/GLFW";
-	private static final String MOUSE = "org/lwjgl/input/Mouse";
+	static final String GLFW = "org/lwjgl/glfw/GLFW";
+	static final String MOUSE = "org/lwjgl/input/Mouse";
 	private static final String SDL_MOUSE = "org/lwjgl/sdl/SDLMouse";
+	static final String SDL_EVENTS = "org/lwjgl/sdl/SDLEvents";
 	private static final int ASM = Opcodes.ASM9;
 
 	/** class → methods, each with its descriptor up to the return type, which differs between versions */
@@ -35,12 +36,19 @@ public final class InputTransformer implements ClassFileTransformer {
 		TARGETS.put(SDL_MOUSE, set("SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)"));
 	}
 
+	private final Hooks hooks;
+
+	public InputTransformer(Hooks hooks) {
+		this.hooks = hooks;
+	}
+
 	private static Set<String> set(String... values) {
 		return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(values)));
 	}
 
 	@Override
 	public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
+		if (GLFW.equals(name) || MOUSE.equals(name) || SDL_EVENTS.equals(name)) hooks.loaded(name, loader);
 		Set<String> targets = name == null ? null : TARGETS.get(name);
 		if (targets == null) return null;
 		try {
@@ -133,10 +141,15 @@ public final class InputTransformer implements ClassFileTransformer {
 			visitInsn(Opcodes.NOP); // the method's own first frame must not land on ours
 		}
 
+		/** ClassLoader.getSystemClassLoader().loadClass("…Hooks").getField("installed").get(null) */
 		private void pushHook() {
-			visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "getProperties", "()Ljava/util/Properties;", false);
-			visitLdcInsn(Hooks.KEY);
-			visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Properties", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+			visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/ClassLoader", "getSystemClassLoader", "()Ljava/lang/ClassLoader;", false);
+			visitLdcInsn(Hooks.class.getName());
+			visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/ClassLoader", "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", false);
+			visitLdcInsn("installed");
+			visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", false);
+			visitInsn(Opcodes.ACONST_NULL);
+			visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/reflect/Field", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
 		}
 
 		/** Leaves the hook's answer to {name, arguments…} on the stack. */

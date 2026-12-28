@@ -66,7 +66,11 @@ final class SdlClicker extends Clicker {
 			}
 			call(game, type, data, "x", (float) x);
 			call(game, type, data, "y", (float) y);
-			call(game, PACKAGE + "SDLEvents", null, "SDL_PushEvent", event);
+			if (!(Boolean) call(game, PACKAGE + "SDLEvents", null, "SDL_PushEvent", event)) {
+				// a press without its release would hold the button down; the game hasn't read it, because we are on its thread
+				if (kind == BUTTON_UP) call(game, PACKAGE + "SDLEvents", null, "SDL_FlushEvent", BUTTON_DOWN);
+				throw new BridgeError("CLICK_REFUSED", "The game's event queue refused the click. It may be full, or a mod filters it.");
+			}
 		} finally {
 			call(game, PACKAGE + "SDL_Event", event, "free");
 		}

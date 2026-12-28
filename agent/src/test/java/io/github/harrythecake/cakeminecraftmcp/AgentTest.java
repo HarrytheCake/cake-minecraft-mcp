@@ -95,6 +95,7 @@ class AgentTest {
 		assertTrue(process.waitFor(5, TimeUnit.SECONDS));
 		assertEquals(0, process.exitValue());
 		assertTrue(output().contains("init by main"), "the agent initialised the game: " + output());
+		assertTrue(output().contains("properties true"), "a property is no text, so the game can't store them: " + output());
 		assertTrue(output().contains("mouse [relative false]"), "the mouse was captured: " + output());
 		assertFalse(output().toString().contains(TOKEN));
 	}

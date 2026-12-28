@@ -35,7 +35,7 @@ public final class Agent {
 			Names names = Names.load(session.mcVersion, session.names);
 			Hooks hooks = new Hooks();
 			hooks.install();
-			java.addTransformer(new InputTransformer()); // before the game loads its input library
+			java.addTransformer(new InputTransformer(hooks)); // before the game loads its input library
 			daemon("cake-minecraft-mcp start", () -> {
 				try {
 					connect(session, names, hooks, java);
@@ -114,7 +114,7 @@ public final class Agent {
 			});
 			return Collections.emptyMap();
 		});
-		Clicker clicker = Clicker.find(game.client().getClass().getClassLoader(), hooks);
+		Clicker clicker = Clicker.of(hooks);
 		new ClickOperations(game, clicker).addTo(operations);
 		// the game's folder is its working directory in every dev run
 		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), gameId);

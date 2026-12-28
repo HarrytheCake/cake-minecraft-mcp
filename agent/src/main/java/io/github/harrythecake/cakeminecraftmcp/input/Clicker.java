@@ -7,21 +7,53 @@ import java.nio.IntBuffer;
 
 /** Clicks in the game's own window through its input library, without touching the real mouse. Main thread only. */
 public abstract class Clicker {
-	/** Newest library first: a version that brings two uses the newer one. */
-	public static Clicker find(ClassLoader game, Hooks hooks) {
-		if (has(game, "org.lwjgl.sdl.SDLEvents")) return new SdlClicker(game);
-		if (has(game, "org.lwjgl.glfw.GLFW")) return new GlfwClicker(game, hooks);
-		if (has(game, "org.lwjgl.input.Mouse")) return new Lwjgl2Clicker(game, hooks);
-		throw new BridgeError(Names.MISSING, "This game uses no input library the bridge knows (SDL, GLFW or LWJGL 2).");
+	/**
+	 * The library the game has loaded: one that is merely in the class path says nothing. A mod can load a second one, for
+	 * example SDL for controllers, so GLFW counts first if the game gave it its callbacks. Then the newest.
+	 */
+	static Clicker find(Hooks hooks) {
+		ClassLoader glfw = hooks.loader(InputTransformer.GLFW);
+		ClassLoader sdl = hooks.loader(InputTransformer.SDL_EVENTS);
+		ClassLoader lwjgl2 = hooks.loader(InputTransformer.MOUSE);
+		if (glfw != null && !hooks.callbacks.isEmpty()) return new GlfwClicker(glfw, hooks);
+		if (sdl != null) return new SdlClicker(sdl);
+		if (glfw != null) return new GlfwClicker(glfw, hooks);
+		if (lwjgl2 != null) return new Lwjgl2Clicker(lwjgl2, hooks);
+		throw new BridgeError("NO_WINDOW", "The game hasn't loaded an input library the bridge knows (SDL, GLFW or LWJGL 2) yet.");
 	}
 
-	private static boolean has(ClassLoader loader, String name) {
-		try {
-			Class.forName(name, false, loader);
-			return true;
-		} catch (ClassNotFoundException | LinkageError e) {
-			return false;
-		}
+	/** Looks for the library at each use until it has a window. The bridge starts before the game has loaded it. */
+	public static Clicker of(Hooks hooks) {
+		return new Clicker() {
+			private volatile Clicker used;
+
+			private Clicker now() {
+				return used == null ? find(hooks) : used;
+			}
+
+			@Override
+			public int[] windowSize() {
+				Clicker now = now();
+				int[] size = now.windowSize();
+				used = now;
+				return size;
+			}
+
+			@Override
+			public void click(double x, double y, int button) {
+				now().click(x, y, button);
+			}
+
+			@Override
+			public boolean pending() {
+				return now().pending();
+			}
+
+			@Override
+			public boolean cancel() {
+				return now().cancel();
+			}
+		};
 	}
 
 	/** Width and height in window pixels; 0 and 0 if minimised. */
