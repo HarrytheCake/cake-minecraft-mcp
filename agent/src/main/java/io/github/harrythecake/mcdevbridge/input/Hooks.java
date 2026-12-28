@@ -1,10 +1,10 @@
 package io.github.harrythecake.mcdevbridge.input;
 
 import io.github.harrythecake.mcdevbridge.core.Log;
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Function;
 
 /**
@@ -21,10 +21,33 @@ public final class Hooks implements Function<Object[], Object> {
 	/** The last callback the game gave GLFW, by method name: {method name, window, callback}. */
 	final Map<String, Object[]> callbacks = new ConcurrentHashMap<>();
 	/** Clicks for LWJGL 2: {button, pressed, x, y}, y from the bottom. */
-	final Queue<int[]> events = new ConcurrentLinkedQueue<>();
+	private final Queue<int[]> events = new ArrayDeque<>();
 
 	public void install() {
 		System.getProperties().put(KEY, this);
+	}
+
+	void addClick(int button, int x, int y) {
+		synchronized (events) {
+			events.add(new int[] {button, 1, x, y});
+			events.add(new int[] {button, 0, x, y});
+		}
+	}
+
+	boolean hasEvents() {
+		synchronized (events) {
+			return !events.isEmpty();
+		}
+	}
+
+	/** False if the game has read the press: then it must get the release too. */
+	boolean cancelClick() {
+		synchronized (events) {
+			int[] next = events.peek();
+			if (next == null || next[1] == 0) return false;
+			events.clear();
+			return true;
+		}
 	}
 
 	@Override
@@ -39,7 +62,9 @@ public final class Hooks implements Function<Object[], Object> {
 					boolean captures = (Integer) call[2] == GLFW_CURSOR && (Integer) call[3] == GLFW_CURSOR_DISABLED;
 					return captures ? GLFW_CURSOR_NORMAL : call[3];
 				case "next":
-					return events.poll();
+					synchronized (events) {
+						return events.poll();
+					}
 				default:
 					return null;
 			}

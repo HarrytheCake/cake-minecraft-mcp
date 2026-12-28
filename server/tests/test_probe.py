@@ -1,7 +1,11 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 from mc_dev_bridge import probe
+from mc_dev_bridge.client import BridgeError
+from mc_dev_bridge.launcher import GameHandle
 
 FAKE = Path(__file__).with_name('fake_game.py')
 
@@ -111,3 +115,46 @@ def test_three_games_are_refused(tmp_path, monkeypatch, capsys):
         assert False
     except SystemExit as e:
         assert e.code == 2
+
+
+def test_a_crash_is_never_a_clean_stop(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'crash', '--checks', 'click')
+    assert result == 1
+    assert 'PASS fake click' in out and 'FAIL fake stop' in out
+
+
+def test_an_error_code_at_the_end_is_a_failure(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'bad_exit', '--checks', 'status')
+    assert result == 1
+    assert 'FAIL fake stop' in out and 'exit code' in out
+
+
+@pytest.mark.parametrize('problem', [BridgeError('STOP_FAILED', 'no'), KeyboardInterrupt()])
+def test_every_game_is_stopped_even_if_one_stop_fails(tmp_path, monkeypatch, capsys, problem):
+    real, seen = GameHandle.stop, []
+
+    def stop(game):
+        seen.append(game.game_id)
+        real(game)
+        if len(seen) == 1:
+            raise problem
+        return True
+
+    monkeypatch.setattr(GameHandle, 'stop', stop)
+    try:
+        assert run(tmp_path, monkeypatch, capsys, '', '--checks', 'status', names=('left', 'right'))[0] == 1
+    except KeyboardInterrupt:
+        assert isinstance(problem, KeyboardInterrupt)
+    assert seen == ['left-1', 'right-1']
+
+
+@pytest.mark.parametrize('state', ['not_running', 'not_responding'])
+def test_a_dead_neighbour_is_not_unaffected(state):
+    class Neighbour:
+        game_id = 'right-1'
+
+        def status(self):
+            return {'state': state}
+
+    with pytest.raises(probe.CheckFailed, match='right-1'):
+        probe.Run(None, [Neighbour()]).screens_of_others(None)

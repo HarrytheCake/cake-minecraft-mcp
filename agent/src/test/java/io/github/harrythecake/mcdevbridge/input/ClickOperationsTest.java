@@ -2,6 +2,7 @@ package io.github.harrythecake.mcdevbridge.input;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.mcdevbridge.core.BridgeError;
 import io.github.harrythecake.mcdevbridge.core.BridgeServer.Operation;
@@ -18,7 +19,10 @@ class ClickOperationsTest {
 	static final class FakeClicker extends Clicker {
 		int[] size = {854, 480};
 		boolean read = true;
+		boolean crash;
+		boolean canCancel = true;
 		int clicks;
+		int cancelled;
 
 		@Override
 		public int[] windowSize() {
@@ -32,7 +36,14 @@ class ClickOperationsTest {
 
 		@Override
 		public boolean pending() {
+			if (crash) throw new IllegalStateException("broken");
 			return !read;
+		}
+
+		@Override
+		public boolean cancel() {
+			cancelled++;
+			return canCancel;
 		}
 	}
 
@@ -73,6 +84,24 @@ class ClickOperationsTest {
 	@Test
 	void aClickTheGameNeverReadsIsAnError() {
 		clicker.read = false;
-		assertEquals("CLICK_NOT_READ", assertThrows(BridgeError.class, () -> operations.get("click").run(corner)).code());
+		BridgeError e = assertThrows(BridgeError.class, () -> operations.get("click").run(corner));
+		assertEquals("CLICK_NOT_READ", e.code());
+		assertEquals(1, clicker.cancelled);
+		assertTrue(e.getMessage().contains("was withdrawn"), e.getMessage());
+	}
+
+	@Test
+	void aClickThatCannotBeWithdrawnSaysSo() {
+		clicker.read = false;
+		clicker.canCancel = false;
+		BridgeError e = assertThrows(BridgeError.class, () -> operations.get("click").run(corner));
+		assertTrue(e.getMessage().contains("may still happen"), e.getMessage());
+	}
+
+	@Test
+	void everyFailedWaitWithdrawsTheClick() {
+		clicker.crash = true;
+		assertThrows(IllegalStateException.class, () -> operations.get("click").run(corner));
+		assertEquals(1, clicker.cancelled);
 	}
 }

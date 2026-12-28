@@ -20,13 +20,16 @@ final class Lwjgl2Clicker extends Clicker {
 
 	@Override
 	public void click(double x, double y, int button) {
-		int fromBottom = windowSize()[1] - 1 - (int) y;
-		hooks.events.add(new int[] {button, 1, (int) x, fromBottom});
-		hooks.events.add(new int[] {button, 0, (int) x, fromBottom});
+		hooks.addClick(button, (int) x, windowSize()[1] - 1 - (int) y);
 	}
 
 	@Override
 	public boolean pending() {
-		return !hooks.events.isEmpty();
+		return hooks.hasEvents();
+	}
+
+	@Override
+	public boolean cancel() {
+		return hooks.cancelClick();
 	}
 }

@@ -18,6 +18,10 @@ if mode == 'build_failed':
     print('error: cannot find symbol\n\nBUILD FAILED in 1s', flush=True)
     sys.exit(1)
 session = json.loads((folder / 'session.json').read_text())
+if mode == 'agent_off':  # the game runs, the agent doesn't
+    me = {'pid': os.getpid(), 'started_ms': process_started_ms(os.getpid())}
+    (folder / 'error.json').write_text(json.dumps(me | {'code': 'NOT_ON_THIS_VERSION', 'message': 'There is no names file.'}))
+    time.sleep(60)
 done = threading.Event()
 started = time.time()
 screen = 'TitleScreen'
@@ -51,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
                 if mode == 'crosstalk':
                     (folder.parent / 'clicked').touch()
             reply['result'] = {'before': before, 'after': before | {'state': 'menu', 'screen': screen}}
+            if mode == 'crash' and screen == 'OptionsScreen':
+                threading.Timer(0.1, os._exit, [1]).start()
         elif op == 'window':
             reply['result'] = {'width': 4, 'height': 2}
         elif op == 'screenshot':
@@ -78,3 +84,5 @@ info = {'protocol': 1, 'game_id': session['game_id'], 'port': server.server_port
 (folder / 'game.json.tmp').write_text(json.dumps(info))
 os.replace(folder / 'game.json.tmp', folder / 'game.json')
 done.wait(1.5 if mode == 'closed_by_hand' else 60)
+if mode == 'bad_exit':
+    sys.exit(3)

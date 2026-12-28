@@ -109,4 +109,19 @@ class AgentTest {
 		assertEquals(1, output().stream().filter(l -> l.startsWith("[mc-dev-bridge]")).count(), output().toString());
 		assertFalse(Files.exists(dir.resolve("game.json")));
 	}
+
+	@Test
+	void anUnknownVersionIsReportedToTheServer() throws Exception {
+		Files.write(dir.resolve("session.json"), ("{\"protocol\":1,\"game_id\":\"a-1\",\"token\":\"" + TOKEN
+				+ "\",\"mc_version\":\"1.20.1\",\"names\":\"mojang\"}").getBytes(StandardCharsets.UTF_8));
+		launch(dir, "end");
+		assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+		assertEquals(0, process.exitValue());
+		String text = new String(Files.readAllBytes(dir.resolve("error.json")), StandardCharsets.UTF_8);
+		Map<?, ?> error = (Map<?, ?>) Json.parse(text);
+		assertEquals("NOT_ON_THIS_VERSION", error.get("code"));
+		assertTrue(error.get("message").toString().contains("1.20.1"), text);
+		assertTrue((Double) error.get("pid") > 0 && (Double) error.get("started_ms") > 0, text);
+		assertFalse(text.contains(TOKEN));
+	}
 }

@@ -1,5 +1,6 @@
 """Shares the PC's client limit with the two other tools that start dev clients."""
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -30,16 +31,32 @@ class Slots:
                 except FileExistsError:
                     continue
                 taken.append(base / name)
-                (base / name / file).write_text(text, encoding='ascii')
+                try:
+                    (base / name / file).write_text(text, encoding='ascii')
+                except BaseException:
+                    Slots(taken).release()
+                    raise
                 break
             else:
                 Slots(taken).release()
                 raise BridgeError('NO_FREE_SLOT', f'Two dev clients are already running. If not, look at who owns {base}.')
         return Slots(taken)
 
+    @property
+    def paths(self) -> list[Path]:
+        return list(self._taken)
+
     def release(self) -> None:
         while self._taken:
-            slot = self._taken.pop()
-            for file in slot.iterdir():
-                file.unlink()
-            slot.rmdir()
+            shutil.rmtree(self._taken.pop(), ignore_errors=True)  # someone may have removed it already
+
+    @staticmethod
+    def release_of_dead(paths: list[Path], pid: int) -> None:
+        """Frees the slots of a server that is gone, but none that somebody took since."""
+        for path in paths:
+            for file in ('pid', 'owner.txt'):
+                try:
+                    if (path / file).read_text(encoding='ascii').split()[-1:] == [str(pid)]:
+                        shutil.rmtree(path, ignore_errors=True)
+                except OSError:
+                    pass

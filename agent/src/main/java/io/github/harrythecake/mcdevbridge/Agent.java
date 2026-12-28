@@ -1,5 +1,6 @@
 package io.github.harrythecake.mcdevbridge;
 
+import io.github.harrythecake.mcdevbridge.core.BridgeError;
 import io.github.harrythecake.mcdevbridge.core.BridgeServer;
 import io.github.harrythecake.mcdevbridge.core.Log;
 import io.github.harrythecake.mcdevbridge.core.Session;
@@ -15,6 +16,8 @@ import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.HashMap;
@@ -26,16 +29,48 @@ public final class Agent {
 	private Agent() {}
 
 	public static void premain(String folder, Instrumentation java) {
+		Path at = Paths.get(folder == null ? "" : folder);
 		try {
-			Session session = Session.read(Paths.get(folder == null ? "" : folder));
+			Session session = Session.read(at);
 			Names names = Names.load(session.mcVersion, session.names);
 			Hooks hooks = new Hooks();
 			hooks.install();
 			java.addTransformer(new InputTransformer()); // before the game loads its input library
-			daemon("mc-dev-bridge start", () -> connect(session, names, hooks, java));
+			daemon("mc-dev-bridge start", () -> {
+				try {
+					connect(session, names, hooks, java);
+				} catch (Throwable t) {
+					notActive(at, t);
+				}
+			});
 		} catch (Throwable t) {
-			Log.line("not active: " + t.getMessage());
+			notActive(at, t);
 		}
+	}
+
+	/** Tells the log and the waiting server. */
+	private static void notActive(Path folder, Throwable why) {
+		String message = why.getMessage() == null ? why.toString() : why.getMessage();
+		Log.line("not active: " + message);
+		if (!Files.isDirectory(folder) || !Files.isRegularFile(folder.resolve("session.json"))) return;
+		Map<String, Object> error = process();
+		error.put("code", why instanceof BridgeError ? ((BridgeError) why).code() : "AGENT_FAILED");
+		error.put("message", message);
+		try {
+			Session.write(folder, "error.json", error);
+		} catch (IOException e) {
+			Log.line("could not write error.json: " + e);
+		}
+	}
+
+	/** What the server needs to recognise this process. */
+	private static Map<String, Object> process() {
+		RuntimeMXBean jvm = ManagementFactory.getRuntimeMXBean(); // Java 8 has no ProcessHandle
+		Map<String, Object> info = new LinkedHashMap<>();
+		info.put("protocol", Session.PROTOCOL);
+		info.put("pid", Long.valueOf(jvm.getName().split("@")[0]));
+		info.put("started_ms", jvm.getStartTime());
+		return info;
 	}
 
 	private interface Work {
@@ -58,16 +93,12 @@ public final class Agent {
 		Game game = new Game(names, waitForClient(names, java));
 		int port = new BridgeServer(session.token, operations(game, session.gameId, hooks)).start();
 
-		RuntimeMXBean jvm = ManagementFactory.getRuntimeMXBean(); // Java 8 has no ProcessHandle
-		Map<String, Object> info = new LinkedHashMap<>();
-		info.put("protocol", Session.PROTOCOL);
+		Map<String, Object> info = process();
 		info.put("game_id", session.gameId);
 		info.put("port", port);
-		info.put("pid", Long.valueOf(jvm.getName().split("@")[0]));
-		info.put("started_ms", jvm.getStartTime());
 		info.put("java", System.getProperty("java.version"));
 		info.put("mc_version", session.mcVersion);
-		session.writeGame(info);
+		Session.write(session.folder, "game.json", info);
 		Log.line("active for " + session.gameId);
 	}
 

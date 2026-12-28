@@ -29,7 +29,15 @@ class Run:
     click: threading.Lock = field(default_factory=threading.Lock)  # one game clicks at a time, the others must not react
 
     def screens_of_others(self, game: GameHandle) -> dict[str, str]:
-        return {g.game_id: g.status().get('screen') for g in self.games if g is not game}
+        screens = {}
+        for other in self.games:
+            if other is game:
+                continue
+            status = other.status()
+            if status['state'] in ('not_running', 'not_responding'):
+                raise CheckFailed(f'{other.game_id} is {status["state"]}, so nobody can say whether the click reached it')
+            screens[other.game_id] = status['screen']
+        return screens
 
 
 def check_status(game: GameHandle, profile: Profile, run: Run) -> str:
@@ -98,6 +106,17 @@ def check_screenshot(game: GameHandle, profile: Profile, run: Run) -> str:
 CHECKS = {'status': check_status, 'click': check_click, 'screenshot': check_screenshot}
 
 
+def stop(game: GameHandle, profile: Profile) -> tuple[bool, Profile, str, str]:
+    if game.status()['state'] == 'not_running':
+        game.stop()
+        return False, profile, 'stop', f'the game had already ended before that (exit code {game.exit_code})'
+    if not game.stop():
+        return False, profile, 'stop', 'had to be ended'
+    if game.exit_code != 0:
+        return False, profile, 'stop', f'closed, but with an error (exit code {game.exit_code})'
+    return True, profile, 'stop', 'closed by itself'
+
+
 def probe(launcher: Launcher, profiles: list[Profile], checks: list[str], out: Path | None = None) -> bool:
     passed = True
 
@@ -133,9 +152,16 @@ def probe(launcher: Launcher, profiles: list[Profile], checks: list[str], out: P
             with ThreadPoolExecutor() as pool:
                 list(pool.map(run_checks, *zip(*pairs)))
     finally:
-        for profile, game in pairs:
-            by_itself = game.stop()
-            report(by_itself, profile, 'stop', 'closed by itself' if by_itself else 'had to be ended')
+        interrupted = None
+        for profile, game in pairs:  # every game, whatever happens to the others
+            try:
+                report(*stop(game, profile))
+            except Exception as e:
+                report(False, profile, 'stop', str(e))
+            except BaseException as e:  # Ctrl+C
+                interrupted = e
+        if interrupted:
+            raise interrupted
     return passed
 
 

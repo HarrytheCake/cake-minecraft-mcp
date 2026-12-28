@@ -21,7 +21,7 @@ Start times are from Gradle's start to the title screen, with everything already
 
 ## Checks without a game
 
-- 56 agent tests on each of Java 8, 17, 21 and 25; 35 launcher tests.
+- 61 agent tests on each of Java 8, 17, 21 and 25; 55 launcher tests. Three of those use a real Gradle and the real agent with a stand-in game.
 - The input change was applied to the real library classes of LWJGL 2.9.4, 3.3.1, 3.3.2, 3.3.3, 3.4.1 (GLFW) and 3.4.3 (SDL). Every method was found, and Java's own check accepted the result.
 
 ## Still open

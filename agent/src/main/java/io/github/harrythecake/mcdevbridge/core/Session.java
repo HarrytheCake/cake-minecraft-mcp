@@ -48,9 +48,9 @@ public final class Session {
 	}
 
 	/** Moves the finished file into place, so the server never reads half of it. */
-	public void writeGame(Map<String, ?> game) throws IOException {
-		Path temp = folder.resolve("game.json.tmp");
-		Files.write(temp, Json.write(game).getBytes(StandardCharsets.UTF_8));
-		Files.move(temp, folder.resolve("game.json"), StandardCopyOption.ATOMIC_MOVE);
+	public static void write(Path folder, String name, Map<String, ?> data) throws IOException {
+		Path temp = folder.resolve(name + ".tmp");
+		Files.write(temp, Json.write(data).getBytes(StandardCharsets.UTF_8));
+		Files.move(temp, folder.resolve(name), StandardCopyOption.ATOMIC_MOVE);
 	}
 }

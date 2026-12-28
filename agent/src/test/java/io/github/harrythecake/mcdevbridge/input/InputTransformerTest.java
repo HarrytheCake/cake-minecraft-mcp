@@ -130,6 +130,24 @@ class InputTransformerTest {
 	}
 
 	@Test
+	void aWithdrawnLwjgl2ClickNeverHappens() throws Exception {
+		Clicker clicker = Clicker.find(lwjgl2, hooks);
+		clicker.click(10, 20, 0);
+		assertTrue(clicker.cancel());
+		assertEquals(false, lwjgl2.call(MOUSE, "next"));
+	}
+
+	@Test
+	void aHalfReadLwjgl2ClickIsStillReleased() throws Exception {
+		Clicker clicker = Clicker.find(lwjgl2, hooks);
+		clicker.click(10, 20, 0);
+		assertEquals(true, lwjgl2.call(MOUSE, "next"));
+		assertFalse(clicker.cancel());
+		assertEquals(true, lwjgl2.call(MOUSE, "next"));
+		assertTrue(lwjgl2.call(MOUSE, "event").toString().startsWith("0 false 10 459"));
+	}
+
+	@Test
 	void lwjgl2KeepsTheMouseFree() throws Exception {
 		lwjgl2.call(MOUSE, "setGrabbed", true);
 		lwjgl2.call(MOUSE, "setGrabbed", false);

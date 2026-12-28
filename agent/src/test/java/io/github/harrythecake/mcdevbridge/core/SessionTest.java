@@ -58,7 +58,7 @@ class SessionTest {
 	@Test
 	void writesGameFileWhole() throws IOException {
 		write(1, TOKEN);
-		Session.read(dir).writeGame(Collections.singletonMap("port", 1234));
+		Session.write(dir, "game.json", Collections.singletonMap("port", 1234));
 		assertEquals("{\"port\":1234}", new String(Files.readAllBytes(dir.resolve("game.json")), StandardCharsets.UTF_8));
 		assertFalse(Files.exists(dir.resolve("game.json.tmp")));
 		assertTrue(Files.exists(dir.resolve("session.json")));

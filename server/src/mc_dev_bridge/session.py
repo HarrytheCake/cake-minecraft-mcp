@@ -27,9 +27,9 @@ def create_session(home: Path, profile: Profile) -> tuple[str, Path, str]:
     return game_id, folder, token
 
 
-def read_game(folder: Path) -> dict | None:
-    """What the agent wrote once it found the game, or None before that."""
+def read_answer(folder: Path, name: str) -> dict | None:
+    """What the agent wrote, or None before that: game.json once it found the game, error.json if it can't work."""
     try:
-        return json.loads((folder / 'game.json').read_text(encoding='utf-8'))
+        return json.loads((folder / name).read_text(encoding='utf-8'))
     except FileNotFoundError:
         return None

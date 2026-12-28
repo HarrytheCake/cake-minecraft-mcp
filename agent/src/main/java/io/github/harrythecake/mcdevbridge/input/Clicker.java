@@ -35,6 +35,11 @@ public abstract class Clicker {
 		return false;
 	}
 
+	/** Withdraws a click the game hasn't read. False if it may still happen. Any thread. */
+	public boolean cancel() {
+		return false;
+	}
+
 	/** Calls a public method whose parameter types are exactly those of the arguments. A null target means static. */
 	static Object call(ClassLoader loader, String type, Object target, String method, Object... args) {
 		try {

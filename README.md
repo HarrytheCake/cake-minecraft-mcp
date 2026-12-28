@@ -42,7 +42,7 @@ Copy [profiles/example.toml](profiles/example.toml) for the profile. Give two pr
 ## Tests
 
 ```
-gradlew :agent:testAll                            # needs JDK 8, 17, 21 and 25
+gradlew :agent:testAll                            # needs JDK 8, 17, 21 and 25; run it before pytest
 uv run --project server --extra test pytest server/tests
 ```
 

@@ -56,9 +56,19 @@ public final class ClickOperations {
 		}));
 		// 1.12 reads the mouse 20 times a second, SDL once a frame: wait for that, then one more turn
 		long end = System.nanoTime() + readLimitMs * 1_000_000;
-		while (game.onMainThread(clicker::pending)) {
-			if (System.nanoTime() > end) throw new BridgeError("CLICK_NOT_READ", "The game didn't read the click. It may be loading.");
-			Thread.sleep(10);
+		boolean settled = false;
+		try {
+			while (game.onMainThread(clicker::pending)) {
+				if (System.nanoTime() > end) {
+					settled = true; // withdrawn here, to say in the message whether that worked
+					throw new BridgeError("CLICK_NOT_READ", "The game didn't read the click. It may be loading. The click "
+							+ (clicker.cancel() ? "was withdrawn." : "may still happen."));
+				}
+				Thread.sleep(10);
+			}
+			settled = true;
+		} finally {
+			if (!settled) clicker.cancel(); // a click reported as failed must not happen later
 		}
 		result.put("after", game.status());
 		return result;
