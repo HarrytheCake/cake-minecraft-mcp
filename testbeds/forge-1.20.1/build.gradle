@@ -1,4 +1,4 @@
-// The smallest Forge project that starts Minecraft 1.20.1. Its mod does nothing: the bridge is what's being tested.
+// The smallest Forge project that starts Minecraft 1.20.1. Its mod does nothing, unless a file asks it to crash.
 plugins {
 	id 'java'
 	id 'net.minecraftforge.gradle' version '7.0.42'
