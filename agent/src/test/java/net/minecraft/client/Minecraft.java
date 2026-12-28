@@ -14,6 +14,7 @@ public class Minecraft implements Executor {
 	public Object level;
 	public Object overlay;
 	public boolean singleplayer;
+	private int idle;
 	private volatile boolean running = true;
 	private final BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
 
@@ -56,6 +57,11 @@ public class Minecraft implements Executor {
 		while (running) {
 			Runnable task = tasks.poll(20, TimeUnit.MILLISECONDS);
 			if (task != null) task.run();
+			// reads its mouse events late and between two tasks, as the game does
+			if (org.lwjgl.sdl.SDLEvents.QUEUE.size() == 3 && ++idle > 5) {
+				org.lwjgl.sdl.SDLEvents.QUEUE.clear();
+				screen = new OptionsScreen();
+			}
 		}
 	}
 }

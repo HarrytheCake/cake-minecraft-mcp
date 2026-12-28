@@ -1,9 +1,14 @@
 package io.github.harrythecake.mcdevbridge;
 
 import io.github.harrythecake.mcdevbridge.core.BridgeServer;
+import io.github.harrythecake.mcdevbridge.core.Log;
 import io.github.harrythecake.mcdevbridge.core.Session;
 import io.github.harrythecake.mcdevbridge.game.Game;
 import io.github.harrythecake.mcdevbridge.game.Names;
+import io.github.harrythecake.mcdevbridge.input.ClickOperations;
+import io.github.harrythecake.mcdevbridge.input.Clicker;
+import io.github.harrythecake.mcdevbridge.input.Hooks;
+import io.github.harrythecake.mcdevbridge.input.InputTransformer;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
@@ -22,14 +27,13 @@ public final class Agent {
 		try {
 			Session session = Session.read(Paths.get(folder == null ? "" : folder));
 			Names names = Names.load(session.mcVersion, session.names);
-			daemon("mc-dev-bridge start", () -> connect(session, names, java));
+			Hooks hooks = new Hooks();
+			hooks.install();
+			java.addTransformer(new InputTransformer()); // before the game loads its input library
+			daemon("mc-dev-bridge start", () -> connect(session, names, hooks, java));
 		} catch (Throwable t) {
-			log("not active: " + t.getMessage());
+			Log.line("not active: " + t.getMessage());
 		}
-	}
-
-	static void log(String line) {
-		System.err.println("[mc-dev-bridge] " + line);
 	}
 
 	private interface Work {
@@ -41,16 +45,16 @@ public final class Agent {
 			try {
 				work.run();
 			} catch (Throwable e) {
-				log("stopped: " + e);
+				Log.line("stopped: " + e);
 			}
 		}, name);
 		t.setDaemon(true);
 		t.start();
 	}
 
-	private static void connect(Session session, Names names, Instrumentation java) throws IOException, InterruptedException {
+	private static void connect(Session session, Names names, Hooks hooks, Instrumentation java) throws IOException, InterruptedException {
 		Game game = new Game(names, waitForClient(names, java));
-		int port = new BridgeServer(session.token, operations(game)).start();
+		int port = new BridgeServer(session.token, operations(game, hooks)).start();
 
 		RuntimeMXBean jvm = ManagementFactory.getRuntimeMXBean(); // Java 8 has no ProcessHandle
 		Map<String, Object> info = new LinkedHashMap<>();
@@ -62,10 +66,10 @@ public final class Agent {
 		info.put("java", System.getProperty("java.version"));
 		info.put("mc_version", session.mcVersion);
 		session.writeGame(info);
-		log("active for " + session.gameId);
+		Log.line("active for " + session.gameId);
 	}
 
-	private static Map<String, BridgeServer.Operation> operations(Game game) {
+	private static Map<String, BridgeServer.Operation> operations(Game game, Hooks hooks) {
 		Map<String, BridgeServer.Operation> operations = new HashMap<>();
 		operations.put("status", args -> game.status());
 		operations.put("stop", args -> {
@@ -76,6 +80,7 @@ public final class Agent {
 			});
 			return Collections.emptyMap();
 		});
+		new ClickOperations(game, Clicker.find(game.client().getClass().getClassLoader(), hooks)).addTo(operations);
 		return operations;
 	}
 

@@ -9,6 +9,7 @@ from .launcher import GameHandle, Launcher
 from .profile import Profile
 
 SLOWEST_ANSWER_S = 1.0
+GUI_SCALE = 2  # runfolder.py sets it
 
 
 class CheckFailed(Exception):
@@ -29,7 +30,18 @@ def check_status(game: GameHandle, profile: Profile) -> str:
     return f'title screen; slowest of 20 answers {slowest * 1000:.0f} ms'
 
 
-CHECKS = {'status': check_status}
+def check_click(game: GameHandle, profile: Profile) -> str:
+    corner = game.call('click', x=GUI_SCALE, y=GUI_SCALE)
+    if corner['after']['screen'] != corner['before']['screen']:
+        raise CheckFailed(f'a click in the corner changed the screen: {corner}')
+    x, y = (GUI_SCALE * v for v in profile.probe_click)
+    button = game.call('click', x=x, y=y)
+    if button['after']['screen'] != profile.probe_screen:
+        raise CheckFailed(f'expected {profile.probe_screen} after a click at {x}, {y}, got {button}')
+    return f'{button["before"]["screen"]} -> {button["after"]["screen"]}'
+
+
+CHECKS = {'status': check_status, 'click': check_click}
 
 
 def probe(launcher: Launcher, profile: Profile, checks: list[str]) -> bool:

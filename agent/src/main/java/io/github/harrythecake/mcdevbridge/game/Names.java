@@ -80,12 +80,12 @@ public final class Names {
 		throw new BridgeError(MISSING, type.getName() + " has no " + step + ".");
 	}
 
-	static <T extends AccessibleObject> T open(T member) {
+	public static <T extends AccessibleObject> T open(T member) {
 		member.setAccessible(true);
 		return member;
 	}
 
-	static RuntimeException unchecked(Throwable t) {
+	public static RuntimeException unchecked(Throwable t) {
 		if (t instanceof Error) throw (Error) t;
 		return t instanceof RuntimeException ? (RuntimeException) t : new IllegalStateException(t);
 	}

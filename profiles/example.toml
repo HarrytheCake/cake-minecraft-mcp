@@ -9,5 +9,5 @@ gradle_java = "C:/Program Files/Java/jdk-21"  # runs Gradle; the build picks the
 run_dir = "run"                          # the dev client's game folder, inside the project
 
 # Only for the probe: a button on the title screen in GUI coordinates (GUI scale 2), and the screen it opens
-probe_click = [163, 202]
+probe_click = [163, 202]                 # vanilla Options button; [163, 214] on 26.4.1
 probe_screen = "OptionsScreen"

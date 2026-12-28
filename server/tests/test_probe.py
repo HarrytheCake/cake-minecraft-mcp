@@ -15,7 +15,8 @@ def run(tmp_path, monkeypatch, capsys, mode, *extra):
     (tmp_path / 'agent.jar').write_bytes(b'')
     profile = tmp_path / 'fake.toml'
     profile.write_text(f"project = '{project}'\ngradle = ['gradlew.bat']\ntask = ':runClient'\nmc_version = '1.20.4'\n"
-                       "loader = 'fabric'\nnames = 'mojang'\ngradle_java = 'jdk'\nrun_dir = 'run'\n")
+                       "loader = 'fabric'\nnames = 'mojang'\ngradle_java = 'jdk'\nrun_dir = 'run'\n"
+                       "probe_click = [163, 202]\nprobe_screen = 'OptionsScreen'\n")
     result = probe.main([str(profile), '--agent', str(tmp_path / 'agent.jar'), '--home', str(tmp_path / 'home'), *extra])
     return result, capsys.readouterr().out
 
@@ -36,3 +37,21 @@ def test_game_that_had_to_be_ended(tmp_path, monkeypatch, capsys):
     result, out = run(tmp_path, monkeypatch, capsys, 'frozen', '--checks', 'status', '--stop-limit', '1')
     assert result == 1
     assert 'FAIL fake stop' in out
+
+
+def test_click(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, '', '--checks', 'status,click')
+    assert result == 0
+    assert 'PASS fake click' in out
+
+
+def test_click_without_effect(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'dead_mouse', '--checks', 'click')
+    assert result == 1
+    assert 'FAIL fake click' in out and 'TitleScreen' in out
+
+
+def test_click_that_opens_a_screen_too_early(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'jumpy', '--checks', 'click')
+    assert result == 1
+    assert 'FAIL fake click' in out

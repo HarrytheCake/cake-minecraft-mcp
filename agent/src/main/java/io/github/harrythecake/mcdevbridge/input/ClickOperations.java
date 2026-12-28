@@ -1,0 +1,69 @@
+package io.github.harrythecake.mcdevbridge.input;
+
+import io.github.harrythecake.mcdevbridge.core.BridgeError;
+import io.github.harrythecake.mcdevbridge.core.BridgeServer.Operation;
+import io.github.harrythecake.mcdevbridge.game.Game;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** The operations window and click. */
+public final class ClickOperations {
+	private static final long READ_LIMIT_MS = 5_000;
+
+	private final Game game;
+	private final Clicker clicker;
+
+	public ClickOperations(Game game, Clicker clicker) {
+		this.game = game;
+		this.clicker = clicker;
+	}
+
+	public void addTo(Map<String, Operation> operations) {
+		operations.put("window", args -> window());
+		operations.put("click", this::click);
+	}
+
+	private Map<String, Object> window() {
+		int[] size = game.onMainThread(clicker::windowSize);
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("width", size[0]);
+		result.put("height", size[1]);
+		return result;
+	}
+
+	private synchronized Map<String, Object> click(Map<String, Object> args) throws InterruptedException {
+		double x = number(args, "x", null);
+		double y = number(args, "y", null);
+		double button = number(args, "button", 0.0);
+		if (button != 0 && button != 1 && button != 2) throw bad("button must be 0 (left), 1 (right) or 2 (middle).");
+
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("before", game.onMainThread(() -> {
+			int[] size = clicker.windowSize();
+			if (!(x >= 0 && y >= 0 && x < size[0] && y < size[1])) {
+				throw bad("The point is outside the window, which is " + size[0] + "×" + size[1] + " (0×0 means minimised).");
+			}
+			Map<String, Object> before = game.statusNow();
+			clicker.click(x, y, (int) button);
+			return before;
+		}));
+		// 1.12 reads the mouse 20 times a second, SDL once a frame: wait for that, then one more turn
+		long end = System.nanoTime() + READ_LIMIT_MS * 1_000_000;
+		while (game.onMainThread(clicker::pending)) {
+			if (System.nanoTime() > end) throw new BridgeError("CLICK_NOT_READ", "The game didn't read the click. It may be loading.");
+			Thread.sleep(10);
+		}
+		result.put("after", game.status());
+		return result;
+	}
+
+	private static double number(Map<String, Object> args, String name, Double otherwise) {
+		Object value = args.containsKey(name) ? args.get(name) : otherwise;
+		if (value instanceof Number) return ((Number) value).doubleValue();
+		throw bad(name + " must be a number.");
+	}
+
+	private static BridgeError bad(String message) {
+		return new BridgeError("BAD_REQUEST", message);
+	}
+}

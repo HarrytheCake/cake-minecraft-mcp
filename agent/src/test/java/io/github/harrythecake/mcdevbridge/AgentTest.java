@@ -47,13 +47,17 @@ class AgentTest {
 		return Files.readAllLines(dir.resolve("out.txt"));
 	}
 
-	@SuppressWarnings("unchecked")
 	static Map<String, Object> call(int port, String op) throws Exception {
+		return call(port, op, "{}");
+	}
+
+	@SuppressWarnings("unchecked")
+	static Map<String, Object> call(int port, String op, String body) throws Exception {
 		HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/v1/" + op).openConnection();
 		c.setRequestMethod("POST");
 		c.setRequestProperty("Authorization", "Bearer " + TOKEN);
 		c.setDoOutput(true);
-		c.getOutputStream().write("{}".getBytes(StandardCharsets.UTF_8));
+		c.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
 		try (InputStream in = c.getInputStream()) {
 			byte[] buf = new byte[65536];
 			int n = 0;
@@ -78,10 +82,17 @@ class AgentTest {
 		int port = ((Double) game.get("port")).intValue();
 
 		assertEquals("{state=title, screen=TitleScreen, singleplayer=false}", call(port, "status").get("result").toString());
+		assertEquals("{width=854, height=480}", call(port, "window").get("result").toString().replace(".0", ""));
+		assertEquals("{before={state=title, screen=TitleScreen, singleplayer=false}, after={state=menu, screen=OptionsScreen, singleplayer=false}}",
+				call(port, "click", "{\"x\":10,\"y\":20}").get("result").toString());
+		for (String wrong : new String[] {"{}", "{\"x\":\"a\",\"y\":1}", "{\"x\":-1,\"y\":1}", "{\"x\":1,\"y\":480}", "{\"x\":1,\"y\":1,\"button\":3}"}) {
+			assertEquals("BAD_REQUEST", ((Map<?, ?>) call(port, "click", wrong).get("error")).get("code"), wrong);
+		}
 		assertEquals(true, call(port, "stop").get("ok"));
 		assertTrue(process.waitFor(5, TimeUnit.SECONDS));
 		assertEquals(0, process.exitValue());
 		assertTrue(output().contains("init by main"), "the agent initialised the game: " + output());
+		assertTrue(output().contains("mouse [relative false]"), "the mouse was captured: " + output());
 		assertFalse(output().toString().contains(TOKEN));
 	}
 
@@ -91,6 +102,7 @@ class AgentTest {
 		assertTrue(process.waitFor(10, TimeUnit.SECONDS));
 		assertEquals(0, process.exitValue());
 		assertTrue(output().contains("game over"));
+		assertTrue(output().contains("mouse [relative true]"), output().toString());
 		assertEquals(1, output().stream().filter(l -> l.startsWith("[mc-dev-bridge]")).count(), output().toString());
 		assertFalse(Files.exists(dir.resolve("game.json")));
 	}

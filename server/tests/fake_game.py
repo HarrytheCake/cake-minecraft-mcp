@@ -18,17 +18,24 @@ if mode == 'build_failed':
 session = json.loads((folder / 'session.json').read_text())
 done = threading.Event()
 started = time.time()
+screen = 'TitleScreen'
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
+        global screen
         ok = self.headers['Authorization'] == 'Bearer ' + session['token']
         op = self.path.removeprefix('/v1/')
-        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        args = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or '{}')
         reply = {'protocol': 1, 'ok': True, 'result': {}}
         if op == 'status':
             state = 'starting' if time.time() - started < 0.4 else 'title'
-            reply['result'] = {'state': state, 'screen': 'TitleScreen', 'singleplayer': False}
+            reply['result'] = {'state': state, 'screen': screen, 'singleplayer': False}
+        elif op == 'click':
+            before = {'state': 'title', 'screen': screen, 'singleplayer': False}
+            if (args['x'], args['y']) == (326, 404) and mode != 'dead_mouse' or mode == 'jumpy':
+                screen = 'OptionsScreen'
+            reply['result'] = {'before': before, 'after': before | {'state': 'menu', 'screen': screen}}
         elif op == 'stop' and mode != 'frozen':
             threading.Timer(0.1, done.set).start()
         elif op == 'refuse':
