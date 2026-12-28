@@ -1,0 +1,52 @@
+# Progress
+
+What is done, and what comes next. Whoever continues starts here, then reads the [design](DESIGN.md). Each part is updated and committed as soon as it's finished. A step is pushed after a fresh reviewer has read it and its findings are fixed.
+
+| Step | State |
+|---|---|
+| 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
+| World limit (after step 3) | Built and tested; review running |
+| 4 Compare with today's method | Started |
+| 5 `mc_use` and `mc_call` | – |
+| 6 Names check, other four versions, KubeJS | – |
+| 7 Skill in skills-minecraft | – |
+| 8 Twelve-game test | – |
+
+## Step 4: compare with today's method
+
+- [ ] 4a Choose three real checks and write down what each must find
+- [ ] 4b Today's method: time and game starts for each
+- [ ] 4c The bridge: the same
+- [ ] 4d `results/step-4.md`, decide whether to go on
+- [ ] 4e Review, fixes, push
+
+## Step 5: `mc_use` and `mc_call` on 1.20.4
+
+- [ ] 5a Plan with the exact contract
+- [ ] 5b `mc_use` in the agent
+- [ ] 5c `mc_call` in the agent, with the allow-list
+- [ ] 5d Both in the server
+- [ ] 5e Real session on 1.20.4
+- [ ] 5f `results/step-5.md`, review, fixes, push
+
+## Step 6: other versions
+
+- [ ] 6a Names check over all releases from 1.12
+- [ ] 6b 1.20.1 Forge: names, real session, KubeJS check
+- [ ] 6c 1.21.1 NeoForge: names, real session, KubeJS check
+- [ ] 6d 26.4.1 Fabric: names, real session
+- [ ] 6e 1.12.2 Forge: names, real session
+- [ ] 6f `results/step-6.md`, review, fixes, push
+
+## Step 7: skill
+
+- [ ] 7a Skill text and KubeJS test guide, on a branch of skills-minecraft
+- [ ] 7b The repo's own checks, and a try by a fresh agent
+- [ ] 7c Review, fixes, push the branch
+
+## Step 8: twelve games
+
+- [ ] 8a Direct start without Gradle
+- [ ] 8b Memory needed for each game; settings for small games
+- [ ] 8c 2, 4, 8, then 12 games, each with its own test; stop early if memory gets low
+- [ ] 8d `results/step-8.md`, review, fixes, push
