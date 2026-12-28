@@ -1,7 +1,9 @@
-"""A stand-in for Gradle plus the game. FAKE_MODE chooses how it behaves."""
+"""A stand-in for Gradle plus the game. FAKE_MODE, or a file fake_mode in the project, chooses how it behaves."""
 import json
 import os
+import signal
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -11,8 +13,18 @@ from pathlib import Path
 
 from cake_minecraft_mcp.system import process_started_ms
 
-mode = os.environ.get('FAKE_MODE', '')
+mode = Path('fake_mode').read_text() if Path('fake_mode').exists() else os.environ.get('FAKE_MODE', '')
 folder = Path(os.environ['CAKE_MINECRAFT_MCP_SESSION'])
+if mode in ('gradle_hangs', 'gradle_stuck') and not os.environ.get('FAKE_CHILD'):  # Gradle still works after the game
+    if mode == 'gradle_stuck':
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    subprocess.run([sys.executable, __file__, *sys.argv[1:]], env=dict(os.environ) | {'FAKE_CHILD': '1'})
+    (folder / 'gradle_pid').write_text(str(os.getpid()))
+    try:
+        time.sleep(60)
+    except KeyboardInterrupt:
+        (folder / 'gradle_was_asked').touch()
+    sys.exit(0)
 (folder / 'seen.json').write_text(json.dumps({'args': sys.argv, 'env': dict(os.environ), 'cwd': os.getcwd()}))
 if mode == 'build_failed':
     print('error: cannot find symbol\n\nBUILD FAILED in 1s', flush=True)
@@ -24,6 +36,30 @@ if mode == 'agent_off':  # the game runs, the agent doesn't
     time.sleep(60)
 done = threading.Event()
 started = time.time()
+
+
+def crash(report: bool = True, name: str = 'crash-reports/crash-2026-12-28_12.00.00-client.txt') -> None:
+    """What the game and then Gradle leave behind."""
+    if report:
+        path = Path('run') / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('---- Minecraft Crash Report ----\n// Oops.\n\nTime: 2026-12-28 12:00:00\nDescription: Ticking stand-in\n\n'
+                        'java.lang.IllegalStateException: \u51fa\u9519\n' + '\tat a.b.C(D.java:1)\n' * 100, encoding='utf-8')
+    print("Execution failed for task ':x:runClient'.\n> Process 'command 'java.exe'' finished with non-zero exit value -1"
+          '\n\nBUILD FAILED in 9s', flush=True)
+
+
+print('> Task :x:runClient', flush=True)
+if mode in ('crash_loading', 'crash_loading_silent', 'jvm_crash'):  # before the agent is active
+    crash(mode != 'crash_loading_silent', 'hs_err_pid77.log' if mode == 'jvm_crash' else 'crash-reports/crash-1-fml.txt')
+    sys.exit(1)
+if mode == 'crash_window':  # the loader shows the crash in a window and waits for a click
+    crash()
+    time.sleep(60)
+if mode == 'closed_loading':
+    sys.exit(0)
+if mode == 'slow_start':
+    time.sleep(60)
 screen = 'TitleScreen'
 
 
@@ -46,8 +82,27 @@ class Handler(BaseHTTPRequestHandler):
         if mode == 'crosstalk' and (folder.parent / 'clicked').exists():
             screen = 'OptionsScreen'
         if op == 'status':
-            state = 'starting' if time.time() - started < 0.4 else 'title'
+            age = time.time() - started
+            state = 'starting' if age < 0.4 else 'in_world' if mode in ('world', 'world_stuck') else 'title'
             reply['result'] = {'state': state, 'screen': screen, 'singleplayer': False}
+            if mode == 'crash_ready':
+                if age > 0.3:
+                    crash()
+                    os._exit(255)
+                reply['result']['state'] = 'starting'
+            if mode == 'noisy' and age > 1.5 and not (folder / 'noise').exists():
+                (folder / 'noise').touch()
+                print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
+            if mode == 'partly':
+                reply['result']['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
+            if mode in ('unknown', 'unknown_then_title') and (mode == 'unknown' or age < 1.5):
+                reply['result'] |= {'state': 'unknown', 'screen': None, 'singleplayer': None}
+            if mode == 'singleplayer_unknown':
+                reply['result']['singleplayer'] = None
+            if mode == 'no_stop':
+                reply['result']['not_available'] = [{'operation': 'stop', 'why': 'client.stop is missing.'}]
+            if mode == 'hung' and age > 2:
+                reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
         elif op == 'click':
             before = {'state': 'title', 'screen': screen, 'singleplayer': False}
             if (args['x'], args['y']) == (326, 404) and mode != 'dead_mouse' or mode == 'jumpy':
@@ -62,8 +117,26 @@ class Handler(BaseHTTPRequestHandler):
         elif op == 'screenshot':
             shown = screen == 'OptionsScreen' and mode != 'same_picture'
             reply['result'] = picture(int(shown), 200 if shown else 100, 5 if mode == 'wrong_size' else 4)
-        elif op == 'stop' and mode != 'frozen':
-            threading.Timer(0.1, done.set).start()
+        elif op == 'stop' and mode == 'hung':
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
+        elif op == 'stop' and mode in ('no_stop', 'no_stop_unannounced'):
+            (folder / 'asked_to_stop').touch()
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_ON_THIS_VERSION', 'message': 'client.stop is missing.'}}
+        elif op == 'stop' and mode not in ('frozen', 'world_stuck'):
+            (folder / 'asked_to_stop').touch()
+            if mode == 'crash_on_stop':
+                crash()
+            threading.Timer(2 if mode in ('world', 'singleplayer_unknown') else 0.1, done.set).start()
+        elif op in ('crash', 'crash_silently', 'close'):  # in the middle of a call
+            if op != 'close':
+                crash(op == 'crash')
+            threading.Timer(0.5, os._exit, [0 if op == 'close' else 255]).start()
+            self.connection.close()
+            return
+        elif op == 'click_refused':
+            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'CLICK_REFUSED', 'message': 'The library refused it.'}}
+        elif op == 'garbage':
+            reply = {'protocol': 1, 'ok': False}
         elif op == 'refuse':
             reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_IN_WORLD', 'message': 'Open a world first.'}}
         data = json.dumps(reply).encode()
@@ -84,5 +157,7 @@ info = {'protocol': 1, 'game_id': session['game_id'], 'port': server.server_port
 (folder / 'game.json.tmp').write_text(json.dumps(info))
 os.replace(folder / 'game.json.tmp', folder / 'game.json')
 done.wait(1.5 if mode == 'closed_by_hand' else 60)
+if mode == 'crash_on_stop':
+    sys.exit(255)
 if mode == 'bad_exit':
     sys.exit(3)

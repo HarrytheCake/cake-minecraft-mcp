@@ -3,7 +3,9 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -115,6 +117,302 @@ def test_other_process_is_never_ended(setup):
     assert end_process(info['pid'], info['started_ms']) is False
     assert process_started_ms(info['pid']) is not None
     subprocess.run(['taskkill', '/T', '/F', '/PID', str(info['pid'])], capture_output=True)
+
+
+def wait_until(condition, limit_s=10):
+    end = time.monotonic() + limit_s
+    while not (result := condition()):
+        assert time.monotonic() < end, 'waited too long'
+        time.sleep(0.05)
+    return result
+
+
+def free(root):
+    return slots(root) == [] and not list((root / 'home').glob('locks/*'))
+
+
+def test_a_foreign_process_keeps_the_run_folder(setup):
+    """Its game.json names a process that isn't the one that wrote it. Whatever that is, it may still use the folder."""
+    launcher, profile = setup('wrong_start')
+    assert code(lambda: launcher.start(profile)).code == 'NOT_OUR_GAME'
+    pid = json.loads(next((setup.root / 'home/sessions').glob('*/game.json')).read_text())['pid']
+    started = process_started_ms(pid)
+    try:
+        assert code(lambda: launcher.start(profile)).code == 'RUN_FOLDER_IN_USE'
+        launcher.tidy()
+        assert not free(setup.root) and process_started_ms(pid) == started
+        # the same for the next server, after this one was killed
+        lock = next((setup.root / 'home/locks').iterdir())
+        lock.write_text(json.dumps(json.loads(lock.read_text()) | {'pid': 4, 'started_ms': 1}))
+        launcher2 = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases)
+        assert code(lambda: launcher2.start(profile)).code == 'LEFTOVER_GAME'
+    finally:
+        end_process(pid, started)
+    wait_until(lambda: launcher.tidy() or free(setup.root))
+    assert setup('')[0].start(profile).stop() is True
+
+
+def ended(game):
+    return wait_until(lambda: (s := game.status())['state'] not in ('title', 'in_world', 'starting') and s)
+
+
+REPORT = 'crash-2026-12-28_12.00.00-client.txt'
+
+
+def test_a_crash_while_running(setup):
+    launcher, profile = setup()
+    old = profile.run_dir / 'crash-reports/crash-2030-01-01_00.00.00-client.txt'  # a newer name, but an older file
+    old.parent.mkdir(parents=True)
+    old.write_text('an old crash')
+    os.utime(old, (time.time() - 60,) * 2)
+    game = launcher.start(profile)
+    error = code(lambda: game.call('crash'))
+    report = profile.run_dir / 'crash-reports' / REPORT
+    assert error.code == 'GAME_CRASHED' and str(report) in str(error) and 'Ticking stand-in' in str(error)
+    assert error.details == {'crash_report': str(report)}
+    status = game.status()
+    assert status['state'] == 'crashed' and status['crash_report'] == str(report) and status['exit_code'] == 255
+    assert 'Description: Ticking stand-in' in status['first_lines']
+    assert 'java.lang.IllegalStateException: \u51fa\u9519' in status['first_lines'] and len(status['first_lines']) <= 15
+    assert free(setup.root)
+    assert game.status() == status
+
+
+def test_a_crash_without_a_report(setup):
+    launcher, profile = setup()
+    game = launcher.start(profile)
+    error = code(lambda: game.call('crash_silently'))
+    assert error.code == 'GAME_CRASHED' and 'exit code 255' in str(error) and 'no crash report' in str(error)
+    status = game.status()
+    assert status['state'] == 'crashed' and status['crash_report'] is None and status['exit_code'] == 255
+    assert any('BUILD FAILED' in line for line in status['last_log_lines'])
+
+
+def test_the_author_closes_the_game_during_a_call(setup):
+    launcher, profile = setup()
+    game = launcher.start(profile)
+    assert code(lambda: game.call('close')).code == 'NOT_RUNNING'
+    assert game.status() == {'state': 'not_running'}
+    assert game.exit_code == 0 and free(setup.root)
+
+
+def test_the_author_closes_the_game_and_nobody_asks(setup):
+    launcher, profile = setup('closed_by_hand')
+    launcher.start(profile)
+    wait_until(lambda: launcher.tidy() or free(setup.root))
+
+
+@pytest.mark.parametrize('mode, report', [
+    ('crash_loading', 'crash-reports/crash-1-fml.txt'),
+    ('crash_ready', 'crash-reports/' + REPORT),
+    ('crash_window', 'crash-reports/' + REPORT),
+    ('jvm_crash', 'hs_err_pid77.log'),
+])
+def test_a_crash_while_loading(setup, monkeypatch, mode, report):
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.CRASH_WINDOW_S', 1)
+    launcher, profile = setup(mode)
+    start = time.time()
+    error = code(lambda: launcher.start(profile))
+    assert error.code == 'GAME_CRASHED' and 'Ticking stand-in' in str(error)
+    assert error.details == {'crash_report': str(profile.run_dir / report)}
+    assert time.time() - start < 10
+    assert free(setup.root)
+
+
+def test_a_crash_while_loading_without_a_report(setup):
+    launcher, profile = setup('crash_loading_silent')
+    (profile.run_dir / 'crash-reports').mkdir(parents=True)
+    old = profile.run_dir / 'crash-reports/crash-old.txt'
+    old.write_text('an old crash')
+    os.utime(old, (time.time() - 60,) * 2)
+    error = code(lambda: launcher.start(profile))
+    assert error.code == 'GAME_CRASHED' and 'non-zero exit value -1' in str(error) and error.details == {}
+
+
+def test_closed_while_loading(setup):
+    launcher, profile = setup('closed_loading')
+    assert code(lambda: launcher.start(profile)).code == 'GAME_ENDED_EARLY'
+
+
+def test_a_crash_while_closing(setup):
+    launcher, profile = setup('crash_on_stop')
+    game = launcher.start(profile)
+    assert game.stop() is True  # nobody had to end it
+    assert game.status()['state'] == 'crashed' and game.status()['crash_report'].endswith(REPORT)
+
+
+def test_a_frozen_main_thread(setup):
+    launcher, profile = setup('hung')
+    game = launcher.start(profile)
+    assert ended(game) == {'state': 'not_responding'}
+    assert process_started_ms(game.pid) is not None
+    begin = time.monotonic()
+    assert game.stop() is False
+    assert 1 <= time.monotonic() - begin < 6
+    assert game.status() == {'state': 'not_running'} and game.stop() is False
+    assert free(setup.root)
+
+
+@pytest.mark.parametrize('mode, state', [('world', 'in_world'), ('singleplayer_unknown', 'title')])
+def test_a_world_gets_time_to_be_saved(setup, mode, state):
+    """Also if the agent can't tell whether a world is open."""
+    launcher, profile = setup(mode)  # needs 2 s, more than the 1 s of the other tests
+    game = launcher.start(profile)
+    assert game.status()['state'] == state
+    assert game.stop() is True and game.exit_code == 0
+
+
+def test_the_time_for_a_world_has_an_end(setup):
+    launcher, profile = setup('world_stuck')
+    launcher._save_limit_s = 2
+    game = launcher.start(profile)
+    begin = time.monotonic()
+    assert game.stop() is False
+    assert 2 <= time.monotonic() - begin < 7
+
+
+def test_an_unknown_state_is_not_ready(setup):
+    launcher, profile = setup('unknown')
+    error = code(lambda: launcher.start(replace(profile, start_timeout_s=3)))
+    assert error.code == 'START_TIMEOUT' and "can't tell" in str(error)
+    assert free(setup.root)
+
+
+def test_an_unknown_state_may_become_known(setup):
+    launcher, profile = setup('unknown_then_title')
+    game = launcher.start(profile)
+    assert game.status()['state'] == 'title' and game.stop() is True
+
+
+@pytest.mark.parametrize('mode', ['no_stop', 'no_stop_unannounced'])
+def test_a_version_that_cannot_be_asked_to_close(setup, mode):
+    launcher, profile = setup(mode)
+    launcher._stop_limit_s = launcher._save_limit_s = 30
+    game = launcher.start(profile)
+    begin = time.monotonic()
+    assert game.stop() is False
+    assert time.monotonic() - begin < 10  # waiting wouldn't help
+    assert game.cannot_stop == 'client.stop is missing.'
+    assert (game.folder / 'asked_to_stop').exists() == (mode == 'no_stop_unannounced')
+    assert process_started_ms(game.pid) is None and free(setup.root)
+    assert game.status() == {'state': 'not_running'}
+
+
+def test_the_usual_time_limits(tmp_path):
+    launcher = Launcher(tmp_path, tmp_path)
+    assert (launcher._stop_limit_s, launcher._save_limit_s) == (20, 60)
+
+
+@pytest.mark.parametrize('mode', ['gradle_hangs', 'gradle_stuck'])
+def test_gradle_goes_on_after_the_game(setup, monkeypatch, mode):
+    monkeypatch.setattr('cake_minecraft_mcp.game.BUILD_END_S', 1)
+    monkeypatch.setattr('cake_minecraft_mcp.game.PATIENCE_S', 1 if mode == 'gradle_stuck' else 20)
+    launcher, profile = setup(mode)
+    game = launcher.start(profile)
+    begin = time.monotonic()
+    assert game.stop() is True
+    assert time.monotonic() - begin < 10
+    assert process_started_ms(int((game.folder / 'gradle_pid').read_text())) is None
+    assert (game.folder / 'gradle_was_asked').exists() == (mode == 'gradle_hangs')
+    assert game.status() == {'state': 'not_running'} and game.exit_code == 0  # of the game, not of Gradle
+    assert free(setup.root)
+
+
+@pytest.mark.parametrize('mode', ['slow_start', 'crash_window'])
+def test_a_start_can_be_cancelled(setup, mode):
+    launcher, profile = setup(mode)
+    cancel, seen = threading.Event(), []
+
+    def created(game):
+        seen.append(game)
+        threading.Timer(2, cancel.set).start()
+
+    begin = time.monotonic()
+    assert code(lambda: launcher.start(profile, cancel, created)).code == 'START_CANCELLED'
+    assert time.monotonic() - begin < 8
+    assert 'KeyboardInterrupt' in (seen[0].folder / 'gradle.log').read_text()  # asked, not killed
+    assert free(setup.root) and launcher.games == []
+
+
+def test_a_start_shows_how_far_it_is(setup):
+    launcher, profile = setup()
+    seen = []
+
+    def created(game):
+        def watch():
+            while game.phase == 'starting':
+                seen.append((game.status(), game.progress()))
+                time.sleep(0.02)
+        threading.Thread(target=watch, daemon=True).start()
+
+    game = launcher.start(profile, created=created)
+    assert game.phase == 'running'
+    assert all(status == {'state': 'starting'} for status, _ in seen)
+    assert any(text == 'Log: > Task :x:runClient' for _, text in seen)
+    assert seen[-1][1] == 'The game is loading.'
+
+
+def test_two_starts_at_once_count_the_memory_of_both(setup, monkeypatch):
+    launcher, profile = setup('slow_start')
+    cancel = threading.Event()
+    errors = []
+
+    def first():
+        errors.append(code(lambda: launcher.start(profile, cancel)))
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    wait_until(lambda: list((setup.root / 'home/sessions').glob('*/seen.json')) if (setup.root / 'home/sessions').exists() else [])
+    _, second = setup('', folder='second')
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.free_memory', lambda: 8 << 30)  # enough for one, but not for one more
+    error = code(lambda: launcher.start(second))
+    assert error.code == 'NOT_ENOUGH_MEMORY' and '9 GB' in str(error)
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.free_memory', lambda: 9 << 30)
+    assert launcher.start(second).stop() is True
+    cancel.set()
+    thread.join(10)
+    assert errors[0].code == 'START_CANCELLED'
+
+
+def test_errors_of_the_agent_keep_their_code(setup):
+    launcher, profile = setup('partly')
+    game = launcher.start(profile)
+    assert game.status()['not_available'] == [{'operation': 'screenshot', 'why': 'No name for it.'}]
+    assert code(lambda: game.call('click_refused')).code == 'CLICK_REFUSED'
+    assert code(lambda: game.call('garbage')).code == 'BAD_REPLY'
+    assert game.status()['state'] == 'title'
+
+
+def test_a_missing_project_folder_is_not_created(setup):
+    launcher, profile = setup()
+    shutil.rmtree(profile.project)
+    error = code(lambda: launcher.start(profile))
+    assert error.code == 'BAD_PROFILE' and 'project' in str(error)
+    assert not profile.project.exists() and free(setup.root)
+
+
+def test_a_missing_gradle(setup):
+    launcher, profile = setup()
+    (profile.project / 'gradlew.bat').unlink()
+    error = code(lambda: launcher.start(profile))
+    assert error.code == 'BAD_PROFILE' and 'gradlew.bat' in str(error) and free(setup.root)
+
+
+def test_slots_of_a_killed_server_come_back_for_every_project(setup):
+    """Its games are gone, so nobody will start one in their run folders just to free the slots."""
+    launcher, profile = setup()
+    locks = setup.root / 'home/locks'
+    locks.mkdir(parents=True)
+    taken = []
+    for n, (cake, skill) in enumerate((('slot0', 'slot-1'), ('slot1', 'slot-2'))):
+        paths = [setup.root / 'cake' / cake, setup.root / 'skill' / skill]
+        for path, file in zip(paths, ('pid', 'owner.txt')):
+            path.mkdir(parents=True)
+            (path / file).write_text('999999')
+        (locks / f'{n:016x}').write_text(json.dumps({'pid': 999999, 'started_ms': 1, 'folder': str(setup.root),
+                                                     'slots': [str(p) for p in paths], 'build': [999999, 1]}))
+    assert launcher.start(profile).stop() is True
+    assert free(setup.root)
 
 
 def test_token_not_visible(setup):
@@ -229,6 +527,7 @@ def test_a_game_left_over_from_a_killed_server(setup):
         assert error.code == 'LEFTOVER_GAME' and str(game['pid']) in str(error)
         assert options.read_text() == 'changed by the running game\n'
         assert process_started_ms(game['pid']) is not None  # it's for the author to decide
+        assert launcher.left_over() == [{'game': 'fake-1', 'process': game['pid']}]
     finally:
         end_process(game['pid'], game['started_ms'])
     for _ in range(50):  # until its gradlew.bat has ended too
@@ -239,6 +538,7 @@ def test_a_game_left_over_from_a_killed_server(setup):
             assert e.code == 'LEFTOVER_GAME'
             time.sleep(0.1)
     assert slots(setup.root) == ['slot-1', 'slot0']  # the killed server's slots are free again
+    assert launcher.left_over() == []
     assert again.stop() is True
 
 

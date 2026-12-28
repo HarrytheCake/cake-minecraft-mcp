@@ -2,6 +2,8 @@
 import ctypes
 import re
 import subprocess
+import sys
+import time
 from ctypes import wintypes
 
 QUERY, TERMINATE, SYNCHRONIZE = 0x1000, 0x0001, 0x100000
@@ -9,14 +11,13 @@ STILL_RUNNING = 0x102
 EPOCH_1601_MS = 11_644_473_600_000
 SAME_START_MS = 5_000  # Java reports its own start slightly later than Windows does
 
-POPEN_OPTIONS = {'creationflags': subprocess.CREATE_NO_WINDOW}
-
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int32)]
 kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
 
 
@@ -61,11 +62,66 @@ def end_process(pid: int, started_ms: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
-def end_own_tree(child: subprocess.Popen) -> None:
-    """Ends a process we started ourselves, with its children."""
+class Watch:
+    """Keeps a process's exit code readable after its end. While this is open, the ID isn't used again."""
+
+    def __init__(self, handle):
+        self._handle = handle
+        self._exit_code = None
+
+    def exit_code(self) -> int | None:
+        """None while the process runs."""
+        if self._exit_code is None and self._handle and kernel32.WaitForSingleObject(self._handle, 0) != STILL_RUNNING:
+            code = ctypes.c_int32()  # Java's exit code -1 shows as -1
+            kernel32.GetExitCodeProcess(self._handle, ctypes.byref(code))
+            self._exit_code = code.value
+        return self._exit_code
+
+    def close(self) -> None:
+        self.exit_code()
+        handle, self._handle = self._handle, None
+        if handle:
+            kernel32.CloseHandle(handle)
+
+
+def watch_process(pid: int, started_ms: int) -> Watch | None:
+    """None if this process isn't running any more."""
+    handle = kernel32.OpenProcess(QUERY | SYNCHRONIZE, False, pid)
+    if not handle:
+        return None
+    actual = _started_ms(handle)
+    if actual is None or abs(actual - started_ms) > SAME_START_MS:
+        kernel32.CloseHandle(handle)
+        return None
+    return Watch(handle)
+
+
+def start_in_own_console(command: list[str], **options) -> subprocess.Popen:
+    """Like Popen, with a console of its own that has no window."""
+    # Some programs start us so that Ctrl+C is ignored, and children inherit that: end_own_console couldn't ask them
+    kernel32.SetConsoleCtrlHandler(None, False)
+    return subprocess.Popen(command_line(command), creationflags=subprocess.CREATE_NO_WINDOW, **options)
+
+
+def end_own_console(child: subprocess.Popen, patience_s: float) -> None:
+    """Ends a process started with start_in_own_console and all others in its console: first with Ctrl+C, then by force.
+
+    A Gradle daemon has left the console it was started from, so it stays. taskkill /T would end it too.
+    """
+    if child.poll() is not None:
+        return
+    asked = subprocess.run([sys.executable, '-m', 'cake_minecraft_mcp.system.windows_console', str(child.pid)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+    others = [tuple(map(int, line.split())) for line in asked.stdout.splitlines()]
+    end = time.monotonic() + patience_s
+    while time.monotonic() < end and any(is_same_process(*other) for other in others):
+        time.sleep(0.05)
+    for other in others:
+        end_process(*other)
     if child.poll() is None:
-        subprocess.run(['taskkill', '/T', '/F', '/PID', str(child.pid)], capture_output=True)
-        child.wait(timeout=10)
+        child.kill()
+    child.wait(timeout=10)
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -82,6 +138,7 @@ def free_memory() -> int:
 
 
 def command_line(command: list[str]) -> list[str] | str:
+    """What Popen needs to pass these arguments on unchanged. ValueError if that's impossible."""
     if not command[0].lower().endswith(('.bat', '.cmd')):
         return command
     # cmd.exe runs these. Without quotes, characters such as ( & ^ in a path would mean something to it

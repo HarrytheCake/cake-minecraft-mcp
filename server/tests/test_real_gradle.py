@@ -1,6 +1,7 @@
 """The real launcher, Gradle, init script and agent with a stand-in game. Needs: gradlew :agent:shadowJar :agent:testClasses"""
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.launcher import Launcher
 from cake_minecraft_mcp.profile import Profile
+from cake_minecraft_mcp.system import process_started_ms
 
 REPO = Path(__file__).parents[2]
 AGENT = REPO / 'agent/build/libs/cake-minecraft-mcp-agent.jar'
@@ -18,13 +20,36 @@ pytestmark = [pytest.mark.xdist_group('gradle'),  # one after the other, in one 
                                  reason='needs JAVA_HOME and gradlew :agent:shadowJar :agent:testClasses')]
 
 
+OWN = """
+public class Own {
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("failing")) throw new IllegalStateException("no renderer");
+        ProcessHandle me = ProcessHandle.current();
+        java.nio.file.Files.writeString(java.nio.file.Path.of("pids"), me.pid() + " " + me.parent().get().pid());
+        Thread.sleep(60_000);
+    }
+}
+"""
+
+
 @pytest.fixture
 def start(tmp_path):
     project = tmp_path / 'A(1)'
     shutil.copytree(REPO / 'gradle/wrapper', project / 'gradle/wrapper')
     shutil.copy(REPO / 'gradlew.bat', project)
     (project / 'settings.gradle').write_text("rootProject.name = 'stand-in'\n")
+    (project / 'src/main/java').mkdir(parents=True)
+    (project / 'src/main/java/Own.java').write_text(OWN)
     (project / 'build.gradle').write_text(f"""
+plugins {{ id 'java' }}
+['loading', 'failing'].each {{ name ->
+    tasks.register(name, JavaExec) {{
+        classpath = sourceSets.main.runtimeClasspath
+        mainClass = 'Own'
+        args name
+        workingDir = file('run')
+    }}
+}}
 tasks.register('runClient', JavaExec) {{
     classpath = files('{CLASSES.as_posix()}')
     mainClass = 'net.minecraft.client.FakeMain'
@@ -33,10 +58,10 @@ tasks.register('runClient', JavaExec) {{
 tasks.register('runOther')
 """)
     launcher = Launcher(AGENT, tmp_path / 'home', slot_bases=(tmp_path / 'cake', tmp_path / 'skill'))
-    yield lambda task=':runClient', version='1.20.4': launcher.start(Profile(
+    yield lambda task=':runClient', version='1.20.4', **more: launcher.start(Profile(
         name='real', project=project, gradle=['gradlew.bat', '--console=plain'], task=task, mc_version=version,
         loader='fabric', names='mojang', gradle_java=Path(os.environ['JAVA_HOME']), run_dir=project / 'run',
-        start_timeout_s=60))
+        start_timeout_s=60), **more)
     for game in launcher.games:
         game.stop()
 
@@ -59,4 +84,41 @@ def test_a_version_without_names(start):
 def test_a_task_that_starts_no_java(start):
     with pytest.raises(BridgeError, match='JavaExec') as e:
         start(task=':runOther')
+    assert e.value.code == 'BUILD_FAILED'
+
+
+def test_a_cancelled_start_ends_the_game_but_not_the_daemon(start, tmp_path):
+    """The agent isn't active yet, so only Gradle knows the game's process."""
+    cancel, pids = threading.Event(), tmp_path / 'A(1)/run/pids'
+
+    def cancel_once_loading(game):
+        def wait():
+            while not (pids.exists() and pids.read_text().count(' ')):
+                time.sleep(0.05)
+            started.extend(map(process_started_ms, map(int, pids.read_text().split())))
+            cancel.set()
+        threading.Thread(target=wait, daemon=True).start()
+
+    started = []
+    with pytest.raises(BridgeError) as e:
+        start(task=':loading', cancel=cancel, created=cancel_once_loading)
+    assert e.value.code == 'START_CANCELLED' and all(started)
+    game, daemon = map(int, pids.read_text().split())
+    end = time.monotonic() + 10
+    while process_started_ms(game) and time.monotonic() < end:  # the daemon ends it, a moment after its client is gone
+        time.sleep(0.05)
+    assert process_started_ms(game) is None
+    assert process_started_ms(daemon) == started[1]
+
+
+def test_a_game_that_fails_before_the_agent_is_active(start):
+    with pytest.raises(BridgeError, match='no renderer') as e:
+        start(task=':failing')
+    assert e.value.code == 'GAME_CRASHED' and e.value.details == {}
+
+
+def test_a_compiler_error_is_no_crash(start, tmp_path):
+    (tmp_path / 'A(1)/src/main/java/Own.java').write_text('public class Own { typo }')
+    with pytest.raises(BridgeError, match='Own.java') as e:
+        start(task=':loading')
     assert e.value.code == 'BUILD_FAILED'

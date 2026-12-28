@@ -1,3 +1,5 @@
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -123,6 +125,12 @@ def test_a_crash_is_never_a_clean_stop(tmp_path, monkeypatch, capsys):
     assert 'PASS fake click' in out and 'FAIL fake stop' in out
 
 
+def test_a_crash_while_closing_is_a_failure(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'crash_on_stop', '--checks', 'status')
+    assert result == 1
+    assert 'FAIL fake stop' in out
+
+
 def test_an_error_code_at_the_end_is_a_failure(tmp_path, monkeypatch, capsys):
     result, out = run(tmp_path, monkeypatch, capsys, 'bad_exit', '--checks', 'status')
     assert result == 1
@@ -148,7 +156,7 @@ def test_every_game_is_stopped_even_if_one_stop_fails(tmp_path, monkeypatch, cap
     assert seen == ['left-1', 'right-1']
 
 
-@pytest.mark.parametrize('state', ['not_running', 'not_responding'])
+@pytest.mark.parametrize('state', ['not_running', 'not_responding', 'crashed'])
 def test_a_dead_neighbour_is_not_unaffected(state):
     class Neighbour:
         game_id = 'right-1'
@@ -158,3 +166,16 @@ def test_a_dead_neighbour_is_not_unaffected(state):
 
     with pytest.raises(probe.CheckFailed, match='right-1'):
         probe.Run(None, [Neighbour()]).screens_of_others(None)
+
+
+def test_a_report_in_any_language_can_be_shown(tmp_path):
+    """A pipe on Windows has an old encoding that can't hold every letter."""
+    code = ('import sys; from cake_minecraft_mcp import probe; '
+            'probe.main.__globals__["probe"] = lambda *args: print("\\u51fa\\u9519") or True; '
+            'sys.exit(probe.main([sys.argv[1]]))')
+    profile = tmp_path / 'x.toml'
+    profile.write_text("project = '.'\ngradle = ['g']\ntask = ':t'\nmc_version = '1'\nloader = 'l'\nnames = 'n'\n"
+                       "gradle_java = 'j'\nrun_dir = 'run'\n")
+    result = subprocess.run([sys.executable, '-c', code, str(profile)], capture_output=True,
+                            env=dict(os.environ) | {'PYTHONIOENCODING': 'cp1252'})
+    assert result.returncode == 0, result.stderr

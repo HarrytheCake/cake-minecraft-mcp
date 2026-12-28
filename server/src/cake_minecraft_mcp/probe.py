@@ -34,7 +34,7 @@ class Run:
             if other is game:
                 continue
             status = other.status()
-            if status['state'] in ('not_running', 'not_responding'):
+            if status['state'] in ('not_running', 'not_responding', 'crashed'):
                 raise CheckFailed(f'{other.game_id} is {status["state"]}, so nobody can say whether the click reached it')
             screens[other.game_id] = status['screen']
         return screens
@@ -107,12 +107,11 @@ CHECKS = {'status': check_status, 'click': check_click, 'screenshot': check_scre
 
 
 def stop(game: GameHandle, profile: Profile) -> tuple[bool, Profile, str, str]:
-    if game.status()['state'] == 'not_running':
-        game.stop()
+    if game.status()['state'] in ('not_running', 'crashed'):
         return False, profile, 'stop', f'the game had already ended before that (exit code {game.exit_code})'
     if not game.stop():
         return False, profile, 'stop', 'had to be ended'
-    if game.exit_code != 0:
+    if game.crashed or game.exit_code != 0:
         return False, profile, 'stop', f'closed, but with an error (exit code {game.exit_code})'
     return True, profile, 'stop', 'closed by itself'
 
@@ -181,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('at most two games')
     if 'screenshot' in checks:  # it contains the click check, which needs the title screen
         checks = [c for c in checks if c != 'click']
+    sys.stdout.reconfigure(errors='replace')  # a crash report may hold letters this console can't show
     launcher = Launcher(args.agent, args.home, stop_limit_s=args.stop_limit)
     try:
         return 0 if probe(launcher, [Profile.load(p) for p in args.profiles], checks, args.out) else 1
