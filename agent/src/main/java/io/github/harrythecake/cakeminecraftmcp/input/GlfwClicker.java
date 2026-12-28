@@ -16,7 +16,7 @@ final class GlfwClicker extends Clicker {
 
 	private Object[] callback(String name) {
 		Object[] call = hooks.callbacks.get(name);
-		if (call == null || call[2] == null) throw new BridgeError("NO_WINDOW", "The game hasn't set up its mouse yet.");
+		if (call == null || call[2] == null) throw new BridgeError("NO_WINDOW", "The game hasn't set up its mouse and keyboard yet.");
 		return call;
 	}
 
@@ -42,6 +42,34 @@ final class GlfwClicker extends Clicker {
 		call(game, PACKAGE + "GLFWCursorPosCallbackI", move[2], "invoke", move[1], x, y);
 		call(game, PACKAGE + "GLFWMouseButtonCallbackI", press[2], "invoke", press[1], button, 1, modifiers);
 		call(game, PACKAGE + "GLFWMouseButtonCallbackI", press[2], "invoke", press[1], button, 0, modifiers);
+	}
+
+	@Override
+	public void scroll(double x, double y, double amount) {
+		Object[] move = callback("glfwSetCursorPosCallback");
+		Object[] wheel = callback("glfwSetScrollCallback");
+		hooks.pointAt(x, y);
+		call(game, PACKAGE + "GLFWCursorPosCallbackI", move[2], "invoke", move[1], x, y);
+		call(game, PACKAGE + "GLFWScrollCallbackI", wheel[2], "invoke", wheel[1], 0.0, amount);
+	}
+
+	@Override
+	public void type(String text) {
+		boolean mods = hooks.callbacks.containsKey("glfwSetCharModsCallback"); // the game sets one of the two
+		Object[] typed = callback(mods ? "glfwSetCharModsCallback" : "glfwSetCharCallback");
+		for (int codePoint : text.codePoints().toArray()) {
+			if (mods) call(game, PACKAGE + "GLFWCharModsCallbackI", typed[2], "invoke", typed[1], codePoint, 0);
+			else call(game, PACKAGE + "GLFWCharCallbackI", typed[2], "invoke", typed[1], codePoint);
+		}
+	}
+
+	@Override
+	public void key(int key, int modifiers) {
+		Object[] press = callback("glfwSetKeyCallback");
+		hooks.hold(modifiers);
+		for (int action = 1; action >= 0; action--) {
+			call(game, PACKAGE + "GLFWKeyCallbackI", press[2], "invoke", press[1], key, 0, action, modifiers);
+		}
 	}
 
 	@Override

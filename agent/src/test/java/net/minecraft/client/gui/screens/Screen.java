@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component;
 public abstract class Screen implements ContainerEventHandler {
 	private final Component title;
 	private final List<GuiEventListener> children = new ArrayList<>();
+	private GuiEventListener focused;
 	protected Minecraft minecraft;
 	public int width;
 	public int height;
@@ -25,6 +26,15 @@ public abstract class Screen implements ContainerEventHandler {
 	@Override
 	public List<? extends GuiEventListener> children() {
 		return children;
+	}
+
+	@Override
+	public GuiEventListener getFocused() {
+		return focused;
+	}
+
+	public void setFocused(GuiEventListener child) {
+		focused = child;
 	}
 
 	public <T extends GuiEventListener> T add(T child) {

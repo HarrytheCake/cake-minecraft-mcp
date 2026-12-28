@@ -82,6 +82,22 @@ public class GLFW {
 		return null;
 	}
 
+	public static void glfwSetScrollCallback(long window, GLFWScrollCallbackI callback) {
+		nglfwSetScrollCallback(window, address(callback));
+	}
+
+	public static void glfwSetKeyCallback(long window, GLFWKeyCallbackI callback) {
+		nglfwSetKeyCallback(window, address(callback));
+	}
+
+	public static void glfwSetCharCallback(long window, GLFWCharCallbackI callback) {
+		nglfwSetCharCallback(window, address(callback));
+	}
+
+	public static void glfwSetCharModsCallback(long window, GLFWCharModsCallbackI callback) {
+		nglfwSetCharModsCallback(window, address(callback));
+	}
+
 	/** The key that is held down on the real keyboard. */
 	public static int pressed = 32;
 

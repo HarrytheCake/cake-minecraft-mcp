@@ -5,7 +5,7 @@ import io.github.harrythecake.cakeminecraftmcp.game.Names;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.IntBuffer;
 
-/** Clicks in the game's own window through its input library, without touching the real mouse. Main thread only. */
+/** Clicks, scrolls and types in the game's own window through its input library, without touching the real mouse. Main thread only. */
 public abstract class Clicker {
 	/** GLFW's own modifier bits. */
 	public static final int SHIFT = 1;
@@ -54,6 +54,21 @@ public abstract class Clicker {
 			}
 
 			@Override
+			public void scroll(double x, double y, double amount) {
+				now().scroll(x, y, amount);
+			}
+
+			@Override
+			public void type(String text) {
+				now().type(text);
+			}
+
+			@Override
+			public void key(int key, int modifiers) {
+				now().key(key, modifiers);
+			}
+
+			@Override
 			public void release() {
 				now().release();
 			}
@@ -80,6 +95,25 @@ public abstract class Clicker {
 	public void click(double x, double y, int button, int modifiers) {
 		if (modifiers != 0) throw new BridgeError(Names.MISSING, "Clicks with Shift or Ctrl work only from Minecraft 1.13 to 26.2.");
 		click(x, y, button);
+	}
+
+	/** Turns the wheel over a point; more than 0 is up. */
+	public void scroll(double x, double y, double amount) {
+		throw notYet("scroll");
+	}
+
+	/** Types the text into whatever has the focus. */
+	public void type(String text) {
+		throw notYet("type");
+	}
+
+	/** Presses and releases a key, by GLFW's code. The modifier keys stay down until {@link #release}. */
+	public void key(int key, int modifiers) {
+		throw notYet("press keys");
+	}
+
+	private static BridgeError notYet(String what) {
+		return new BridgeError(Names.MISSING, "The bridge can " + what + " only from Minecraft 1.13 to 26.2.");
 	}
 
 	/** Lets go of the modifier keys. Main thread, once the game has read the click. */

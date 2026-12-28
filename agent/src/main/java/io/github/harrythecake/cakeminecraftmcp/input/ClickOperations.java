@@ -6,11 +6,23 @@ import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
 import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
-/** The operations window and click. */
+/** The operations window, click, scroll and type. */
 public final class ClickOperations {
 	private static final long READ_LIMIT_MS = 5_000;
+	private static final int MAX_SCROLL = 100;
+	private static final int MAX_TYPED = 1_000;
+	/** GLFW's codes. No F keys: they change the author's settings or write files. */
+	private static final Map<String, Integer> KEYS = new LinkedHashMap<>();
+
+	static {
+		String[] names = {"escape", "enter", "tab", "backspace", null, "delete", "right", "left", "down", "up", "page_up", "page_down", "home", "end"};
+		for (int i = 0; i < names.length; i++) if (names[i] != null) KEYS.put(names[i], 256 + i);
+		KEYS.put("space", 32);
+	}
 
 	private final Game game;
 	private final Clicker clicker;
@@ -31,6 +43,9 @@ public final class ClickOperations {
 	public void addTo(Map<String, Operation> operations) {
 		operations.put("window", args -> window());
 		operations.put("click", this::click);
+		operations.put("scroll", this::scroll);
+		operations.put("type", this::type);
+		game.needs("type", screens::checkFocus);
 		game.needs("click", () -> {
 			game.names().check(game.client().getClass(), "client.gui_width");
 			game.names().check(game.client().getClass(), "client.gui_height");
@@ -46,42 +61,133 @@ public final class ClickOperations {
 	}
 
 	private synchronized Map<String, Object> click(Map<String, Object> args) throws InterruptedException {
-		String target = Args.text(args, "target");
-		String text = Args.text(args, "text");
-		boolean atPoint = args.get("x") != null || args.get("y") != null;
-		Args.exactlyOne("target, text, or x and y", target != null, text != null, atPoint);
-		double x = atPoint ? Args.number(args, "x", null) : 0;
-		double y = atPoint ? Args.number(args, "y", null) : 0;
-		String unit = Args.text(args, "unit");
-		if (unit != null && !unit.equals("window") && !unit.equals("gui")) throw Args.bad("unit must be window or gui.");
+		Place place = new Place(args, true);
 		double button = Args.number(args, "button", 0.0);
 		if (button != 0 && button != 1 && button != 2) throw Args.bad("button must be 0 (left), 1 (right) or 2 (middle).");
-		int modifiers = (Args.flag(args, "shift") ? Clicker.SHIFT : 0) | (Args.flag(args, "ctrl") ? Clicker.CTRL : 0);
-		if (!atPoint) {
+		int modifiers = modifiers(args);
+		place.await();
+		Map<String, Object> result = send("click", modifiers, () -> {
+			double[] at = place.find();
+			return () -> clicker.click(at[0], at[1], (int) button, modifiers);
+		});
+		if (place.found != null) result.put("clicked", place.found);
+		return result;
+	}
+
+	private synchronized Map<String, Object> scroll(Map<String, Object> args) throws InterruptedException {
+		Place place = new Place(args, false);
+		double amount = Args.number(args, "amount", null);
+		if (!(Math.abs(amount) <= MAX_SCROLL) || amount == 0) throw Args.bad("amount must be between -" + MAX_SCROLL + " and " + MAX_SCROLL + ", but not 0.");
+		place.await();
+		Map<String, Object> result = send("scroll", 0, () -> {
+			double[] at = place.find();
+			return () -> clicker.scroll(at[0], at[1], amount);
+		});
+		if (place.found != null) result.put("at", place.found);
+		return result;
+	}
+
+	private synchronized Map<String, Object> type(Map<String, Object> args) throws InterruptedException {
+		String key = Args.text(args, "key");
+		Object text = args.get("text"); // spaces alone are fine
+		if (text != null && (!(text instanceof String) || !((String) text).matches("[^\\p{Cntrl}\\x7f]{1," + MAX_TYPED + "}"))) {
+			throw Args.bad("text must be 1 to " + MAX_TYPED + " characters without line breaks. Press enter with key.");
+		}
+		Args.exactlyOne("text and key", text != null, key != null);
+		int modifiers = modifiers(args);
+		if (text != null && modifiers != 0) throw Args.bad("shift and ctrl belong to key. Write capital letters in text.");
+		int code = key == null ? 0 : keyCode(key);
+		if ((modifiers & Clicker.CTRL) != 0 && (code == 'C' || code == 'V' || code == 'X')) {
+			throw Args.bad("Ctrl with C, V or X would use the author's own clipboard.");
+		}
+		game.require("type");
+		Map<String, Object> result = send(text != null ? "text" : "key", modifiers, () -> {
+			if (!screens.isOpen()) throw new BridgeError("NO_SCREEN", "No screen is open, so there is nothing to type into.");
+			return () -> {
+				if (text != null) clicker.type((String) text);
+				else clicker.key(code, modifiers);
+			};
+		});
+		result.put("focused", game.onMainThread(screens::focused));
+		return result;
+	}
+
+	private static int modifiers(Map<String, Object> args) {
+		return (Args.flag(args, "shift") ? Clicker.SHIFT : 0) | (Args.flag(args, "ctrl") ? Clicker.CTRL : 0);
+	}
+
+	/** GLFW's code. Its codes for letters and digits are the characters themselves. */
+	private static int keyCode(String key) {
+		String name = key.trim().toLowerCase(Locale.ROOT);
+		if (name.matches("[a-z0-9]")) return name.toUpperCase(Locale.ROOT).charAt(0);
+		Integer code = KEYS.get(name);
+		if (code == null) throw Args.bad("key must be a letter, a digit or one of " + String.join(", ", KEYS.keySet()) + ".");
+		return code;
+	}
+
+	/** Where to click or scroll, as the caller says it. */
+	private final class Place {
+		private final String target;
+		private final String text;
+		private final boolean atPoint;
+		private final double x;
+		private final double y;
+		private final boolean gui;
+		/** The widget or slot, once {@link #find} has run. Null for a point. */
+		Map<String, Object> found;
+
+		Place(Map<String, Object> args, boolean needed) {
+			target = Args.text(args, "target");
+			text = Args.text(args, "text");
+			atPoint = args.get("x") != null || args.get("y") != null;
+			if (needed || target != null || text != null || atPoint) {
+				Args.exactlyOne("target, text, or x and y", target != null, text != null, atPoint);
+			}
+			x = atPoint ? Args.number(args, "x", null) : 0;
+			y = atPoint ? Args.number(args, "y", null) : 0;
+			String unit = Args.text(args, "unit");
+			if (unit != null && !unit.equals("window") && !unit.equals("gui")) throw Args.bad("unit must be window or gui.");
+			gui = "gui".equals(unit);
+		}
+
+		/** Before the main thread's part. */
+		void await() throws InterruptedException {
+			if (target == null && text == null) return;
 			game.require("screen");
 			screens.awaitFrame();
 		}
 
-		Map<String, Object> clicked = new LinkedHashMap<>();
-		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("before", game.change(() -> {
+		/** In window pixels; without a place the middle. Main thread only. */
+		double[] find() {
 			int[] size = clicker.windowSize();
 			if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
-			game.refuseWhileLoading();
-			double[] at = {x, y};
-			if (!atPoint) {
+			double[] at = atPoint ? new double[] {x, y} : new double[] {size[0] / 2.0, size[1] / 2.0};
+			if (target != null || text != null) {
 				Screens.Spot spot = target != null ? screens.byId(target) : screens.byText(text);
-				clicked.putAll(spot.clicked);
+				found = spot.clicked;
 				at = inWindow(spot.x, spot.y, size);
-			} else if ("gui".equals(unit)) {
+			} else if (atPoint && gui) {
 				at = inWindow(x, y, size);
 			}
 			if (!(at[0] >= 0 && at[1] >= 0 && at[0] < size[0] && at[1] < size[1])) {
 				throw Args.bad("The point is outside the window, which is " + size[0] + "x" + size[1] + " pixels.");
 			}
+			return at;
+		}
+	}
+
+	/**
+	 * Sends input to the game and waits until it has read it. The preparation runs on the main thread, throws if the input
+	 * makes no sense now, and returns what sends it.
+	 */
+	private Map<String, Object> send(String what, int modifiers, Supplier<Runnable> preparation) throws InterruptedException {
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("before", game.change(() -> {
+			game.refuseWhileLoading();
+			Runnable input = preparation.get();
 			Map<String, Object> before = game.statusNow();
 			try {
-				clicker.click(at[0], at[1], (int) button, modifiers);
+				input.run();
 			} finally {
 				// the game puts what its callbacks do behind this task, and looks at the keys only then
 				if (modifiers != 0) game.later(clicker::release);
@@ -96,7 +202,7 @@ public final class ClickOperations {
 			while (game.onMainThread(clicker::pending)) {
 				if (System.nanoTime() > end) {
 					settled = true; // withdrawn here, to say in the message whether that worked
-					throw new BridgeError("CLICK_NOT_READ", "The game didn't read the click. It may be loading. The click "
+					throw new BridgeError("CLICK_NOT_READ", "The game didn't read the " + what + ". It may be loading. The " + what + " "
 							+ (clicker.cancel() ? "was withdrawn." : "may still happen."));
 				}
 				Thread.sleep(10);
@@ -111,11 +217,10 @@ public final class ClickOperations {
 			result.put("after", game.onMainThread(game::statusNow));
 		} catch (BridgeError e) {
 			if (!"GAME_NOT_RESPONDING".equals(e.code())) throw e;
-			throw new BridgeError(e.code(), "The click was sent. After that: " + e.getMessage());
+			throw new BridgeError(e.code(), "The " + what + " was sent. After that: " + e.getMessage());
 		} finally {
-			if (!settled) clicker.cancel(); // a click reported as failed must not happen later
+			if (!settled) clicker.cancel(); // input reported as failed must not happen later
 		}
-		if (!atPoint) result.put("clicked", clicked);
 		return result;
 	}
 

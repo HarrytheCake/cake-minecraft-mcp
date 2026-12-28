@@ -158,6 +158,45 @@ class InputTransformerTest {
 		assertFalse(clicker.pending());
 	}
 
+	@Test
+	void glfwTurnsTheWheelAndTypes() throws Exception {
+		for (boolean ignore : new boolean[] {false, true}) {
+			for (String kind : new String[] {"CharMods", "Char"}) { // the second since Minecraft 1.21.9
+				options(false, ignore);
+				Library glfw = new Library("org.lwjgl.glfw.");
+				List<String> seen = new ArrayList<>();
+				for (String one : new String[] {"CursorPos", "Scroll", "Key", kind}) {
+					glfw.call(GLFW, "glfwSet" + one + "Callback", 7L,
+							proxy(glfw, glfw.loadClass("org.lwjgl.glfw.GLFW" + one + "CallbackI"), args -> seen.add(one + Arrays.toString(args))));
+				}
+				Clicker clicker = Clicker.of(hooks);
+				clicker.scroll(10, 20, -3);
+				assertEquals("[CursorPos[7, 10.0, 20.0], Scroll[7, 0.0, -3.0]]", seen.toString());
+				seen.clear();
+				clicker.key(257, Clicker.SHIFT);
+				assertEquals("[Key[7, 257, 0, 1, 1], Key[7, 257, 0, 0, 1]]", seen.toString());
+				assertEquals((ignore ? "" : "32 ") + "340 344 ", keys(glfw));
+				clicker.release();
+				seen.clear();
+				clicker.type("a\ud83c\udf70");
+				String end = kind.equals("Char") ? "]" : ", 0]";
+				assertEquals("[" + kind + "[7, 97" + end + ", " + kind + "[7, 127856" + end + "]", seen.toString());
+			}
+		}
+	}
+
+	@Test
+	void theOtherLibrariesCannotTypeOrScrollYet() throws Exception {
+		for (Library library : new Library[] {sdl, lwjgl2}) {
+			hooks = new Hooks(false, false);
+			hooks.install();
+			Clicker clicker = clicker(library);
+			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.scroll(1, 2, 3)).code());
+			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.type("a")).code());
+			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.key(257, 0)).code());
+		}
+	}
+
 	/** Screens ask GLFW for Shift and Ctrl themselves, others look at the callback's modifier bits. */
 	@Test
 	void modifierKeysAreHeldOnlyForTheClick() throws Exception {

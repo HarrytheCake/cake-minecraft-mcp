@@ -40,7 +40,7 @@ public final class Hooks implements Function<Object[], Object> {
 	private final Map<String, Long> withheld = new ConcurrentHashMap<>();
 	/** Methods whose failure is in the log. */
 	private final Set<String> failed = ConcurrentHashMap.newKeySet();
-	/** Where the bridge clicked last, in window units. */
+	/** Where the bridge clicked or scrolled last, in window units. */
 	private double pointerX;
 	private double pointerY;
 	/** GLFW's bits of the modifier keys the bridge holds down now. Main thread only. */
@@ -113,6 +113,10 @@ public final class Hooks implements Function<Object[], Object> {
 			switch ((String) call[0]) {
 				case "glfwSetCursorPosCallback":
 				case "glfwSetMouseButtonCallback":
+				case "glfwSetScrollCallback":
+				case "glfwSetKeyCallback":
+				case "glfwSetCharCallback":
+				case "glfwSetCharModsCallback":
 					callbacks.put((String) call[0], call);
 					return null;
 				case "glfwDestroyWindow":

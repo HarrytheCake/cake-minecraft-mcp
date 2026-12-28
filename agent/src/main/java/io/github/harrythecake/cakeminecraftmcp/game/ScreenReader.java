@@ -17,7 +17,7 @@ import java.util.concurrent.Callable;
 final class ScreenReader {
 	/** More than any real screen has. A broken one can have no end. */
 	private static final int MAX_VISITS = 5_000;
-	private static final int MAX_DEPTH = 64;
+	static final int MAX_DEPTH = 64;
 	private static final int MAX_TEXT = 500;
 	private static final int SLOT_SIZE = 16;
 
@@ -233,6 +233,16 @@ final class ScreenReader {
 
 	private boolean hasItem(Element of) {
 		return orElse(false, () -> !flag(slot, of.thing, "slot.empty"));
+	}
+
+	static Map<String, Object> describeFocused(Game game, Object thing) {
+		Class<?> widget = game.type("widget.class");
+		Class<?> textbox = game.type("textbox.class");
+		Map<String, Object> entry = new LinkedHashMap<>();
+		entry.put("type", Game.simpleName(thing.getClass()));
+		entry.put("text", widget.isInstance(thing) ? text(game.names(), widget, thing, "widget.text") : "");
+		if (textbox.isInstance(thing)) entry.put("value", text(game.names(), textbox, thing, "textbox.value"));
+		return entry;
 	}
 
 	Map<String, Object> describeWidget(String id, Element of) {

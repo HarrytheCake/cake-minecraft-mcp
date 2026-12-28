@@ -126,6 +126,32 @@ public final class Screens {
 		return number + ".";
 	}
 
+	/** Main thread only. */
+	public boolean isOpen() {
+		return game.screen() != null;
+	}
+
+	/** Throws if this version lacks a name {@link #focused} needs. */
+	public void checkFocus() {
+		game.names().check(game.client().getClass(), "client.screen");
+		game.names().check(game.type("container.class"), "container.focused");
+		game.names().check(game.type("widget.class"), "widget.text");
+		game.names().check(game.type("textbox.class"), "textbox.value");
+	}
+
+	/** What gets the keyboard, or null if nothing has the focus. Main thread only. */
+	public Map<String, Object> focused() {
+		Class<?> container = game.type("container.class");
+		Object thing = null;
+		Object next = game.screen();
+		for (int depth = 0; next != null && depth < ScreenReader.MAX_DEPTH; depth++) {
+			Object parent = next;
+			next = container.isInstance(parent) ? ScreenReader.orElse(null, () -> game.names().follow(container, parent, "container.focused")) : null;
+			if (next != null) thing = next;
+		}
+		return thing == null ? null : ScreenReader.describeFocused(game, thing);
+	}
+
 	/** Main thread only. The present place of what had this id. */
 	public Spot byId(String id) {
 		Matcher parts = ID.matcher(id);

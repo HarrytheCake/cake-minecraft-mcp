@@ -40,7 +40,10 @@ public final class InputTransformer implements ClassFileTransformer {
 	public InputTransformer(Hooks hooks) {
 		this.hooks = hooks;
 		change(GLFW, "glfwSetCursorPosCallback(JLorg/lwjgl/glfw/GLFWCursorPosCallbackI;)",
-				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)", "glfwSetInputMode(JII)",
+				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)",
+				"glfwSetScrollCallback(JLorg/lwjgl/glfw/GLFWScrollCallbackI;)", "glfwSetKeyCallback(JLorg/lwjgl/glfw/GLFWKeyCallbackI;)",
+				"glfwSetCharCallback(JLorg/lwjgl/glfw/GLFWCharCallbackI;)",
+				"glfwSetCharModsCallback(JLorg/lwjgl/glfw/GLFWCharModsCallbackI;)", "glfwSetInputMode(JII)",
 				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)", "glfwGetKey(JI)");
 		change(MOUSE, "next()", "setGrabbed(Z)", "setCursorPosition(II)");
 		change(SDL_MOUSE, "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");

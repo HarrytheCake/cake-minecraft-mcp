@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -49,6 +50,27 @@ class ClickOperationsTest {
 			last = x + " " + y + " " + button;
 			held = modifiers;
 			client.press(x, y, button);
+			client.execute(onClick);
+		}
+
+		@Override
+		public void scroll(double x, double y, double amount) {
+			clicks++;
+			last = "scroll " + x + " " + y + " " + amount;
+		}
+
+		@Override
+		public void type(String text) {
+			clicks++;
+			last = "type " + text;
+			client.execute(onClick);
+		}
+
+		@Override
+		public void key(int key, int modifiers) {
+			clicks++;
+			last = "key " + key + " " + modifiers;
+			held = modifiers;
 			client.execute(onClick);
 		}
 
@@ -199,6 +221,91 @@ class ClickOperationsTest {
 		for (Object[] args : wrong) assertEquals("BAD_REQUEST", code(args), Arrays.toString(args));
 		assertEquals("NO_SUCH_WIDGET", code("text", "Option"));
 		assertEquals("WIDGET_INACTIVE", code("text", "Quit Game"));
+		assertEquals(0, clicker.clicks);
+	}
+
+	Map<?, ?> run(String operation, Object... args) throws Exception {
+		return (Map<?, ?>) operations.get(operation).run(args(args));
+	}
+
+	String codeOf(String operation, Object... args) {
+		return assertThrows(BridgeError.class, () -> run(operation, args), operation + Arrays.toString(args)).code();
+	}
+
+	@Test
+	void theWheelTurnsOverAPointOrTheMiddle() throws Exception {
+		show(new Minecraft.TitleScreen());
+		run("scroll", "amount", -3.0);
+		assertEquals("scroll 427.0 240.0 -3.0", clicker.last);
+		run("scroll", "amount", 1.0, "x", 10.0, "y", 20.0, "unit", "gui");
+		assertEquals("scroll 20.0 40.0 1.0", clicker.last);
+		assertEquals("Options...", ((Map<?, ?>) run("scroll", "amount", 1.0, "text", "Options...").get("at")).get("text"));
+		assertEquals("scroll 298.0 220.0 1.0", clicker.last);
+		for (Object[] wrong : new Object[][] {{}, {"amount", 0.0}, {"amount", 101.0}, {"amount", Double.NaN}, {"amount", 1.0, "x", 1.0},
+				{"amount", 1.0, "x", 1.0, "y", 1.0, "text", "Options..."}, {"amount", 1.0, "x", 900.0, "y", 1.0}}) {
+			assertEquals("BAD_REQUEST", codeOf("scroll", wrong), Arrays.toString(wrong));
+		}
+		assertEquals(3, clicker.clicks);
+	}
+
+	@Test
+	void typingSaysWhereTheTextWent() throws Exception {
+		InventoryScreen screen = new InventoryScreen(null);
+		show(screen);
+		assertTrue(run("type", "text", "hello").containsKey("focused"));
+		assertEquals(null, run("type", "text", "hello").get("focused"));
+		screen.setFocused(new EditBox(0, 0, "Name", "it is"));
+		Map<?, ?> result = run("type", "text", " d\u00e9j\u00e0 \ud83c\udf70 ");
+		assertEquals("type  d\u00e9j\u00e0 \ud83c\udf70 ", clicker.last);
+		assertEquals("{type=EditBox, text=Name, value=it is}", result.get("focused").toString());
+		assertEquals("InventoryScreen", ((Map<?, ?>) result.get("after")).get("screen"));
+	}
+
+	@Test
+	void keysHaveNames() throws Exception {
+		show(new InventoryScreen(null));
+		run("type", "key", "Enter");
+		assertEquals("key 257 0", clicker.last);
+		run("type", "key", "page_down", "shift", true);
+		assertEquals("key 267 1", clicker.last);
+		assertEquals(0, clicker.held);
+		run("type", "key", "a", "ctrl", true);
+		assertEquals("key 65 2", clicker.last);
+		run("type", "key", "7");
+		assertEquals("key 55 0", clicker.last);
+		clicker.onClick = () -> client.setScreen(null);
+		assertEquals(null, ((Map<?, ?>) run("type", "key", "escape").get("after")).get("screen"));
+	}
+
+	@Test
+	void whatCannotBeTypedIsRefused() {
+		show(new InventoryScreen(null));
+		char[] tooLong = new char[1001];
+		Arrays.fill(tooLong, 'a');
+		// f11 would change the author's settings, and with Ctrl these three use the author's own clipboard
+		for (Object[] wrong : new Object[][] {{}, {"text", "a", "key", "enter"}, {"text", ""}, {"text", "a\nb"}, {"text", "a\u007f"}, {"text", new String(tooLong)},
+				{"text", "a", "ctrl", true}, {"text", "a", "shift", true}, {"key", "f11"}, {"key", "Entr"}, {"key", "c", "ctrl", true},
+				{"key", "x", "ctrl", true}, {"key", "V", "ctrl", true}, {"key", "insert", "shift", true}}) {
+			assertEquals("BAD_REQUEST", codeOf("type", wrong), Arrays.toString(wrong));
+		}
+		show(null);
+		assertEquals("NO_SCREEN", codeOf("type", "text", "a"));
+		client.overlay = new Object();
+		assertEquals("GAME_LOADING", codeOf("type", "text", "a"));
+		assertEquals("GAME_LOADING", codeOf("scroll", "amount", 1.0));
+		assertEquals(0, clicker.clicks);
+	}
+
+	@Test
+	void nothingIsTypedOrScrolledElsewhere() {
+		client.level = new ClientLevel();
+		show(new InventoryScreen(null));
+		assertEquals("MULTIPLAYER_REFUSED", codeOf("type", "key", "enter"));
+		assertEquals("MULTIPLAYER_REFUSED", codeOf("scroll", "amount", 1.0));
+		client.singleplayer = true;
+		client.worldFolder = "My World";
+		assertEquals("OTHER_WORLD", codeOf("type", "key", "enter"));
+		assertEquals("OTHER_WORLD", codeOf("scroll", "amount", 1.0));
 		assertEquals(0, clicker.clicks);
 	}
 
