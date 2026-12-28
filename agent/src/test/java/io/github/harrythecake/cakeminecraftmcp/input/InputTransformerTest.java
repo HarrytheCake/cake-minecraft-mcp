@@ -13,9 +13,13 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.DoubleBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -167,6 +171,7 @@ class InputTransformerTest {
 	@SuppressWarnings("unchecked")
 	void lwjgl2ReadsTheClickBeforeTheRealMouse() throws Exception {
 		((Queue<int[]>) lwjgl2.get(MOUSE, "REAL")).add(new int[] {-1, 5, 6});
+		lwjgl2.call(MOUSE, "poll");
 		Clicker clicker = clicker(lwjgl2);
 		assertArrayEquals(new int[] {854, 480}, clicker.windowSize());
 		clicker.click(10, 20, 0);
@@ -349,6 +354,154 @@ class InputTransformerTest {
 		assertEquals("NO_WINDOW", assertThrows(BridgeError.class, clicker::windowSize).code());
 		assertEquals("NO_WINDOW", assertThrows(BridgeError.class, () -> clicker.click(1, 2, 0)).code());
 		assertTrue(seen.isEmpty());
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void ignoredGlfwInputNeverReachesTheGameButClicksDo() throws Exception {
+		options(false, true);
+		List<String> seen = new ArrayList<>();
+		glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, callback("GLFWCursorPosCallbackI", seen));
+		glfw.call(GLFW, "glfwSetMouseButtonCallback", 7L, callback("GLFWMouseButtonCallbackI", seen));
+		for (String kind : new String[] {"Scroll", "Key", "Char", "CharMods"}) {
+			assertEquals(0L, glfw.call(GLFW, "nglfwSet" + kind + "Callback", 7L, 5L));
+			assertEquals(5L, glfw.call(GLFW, "nglfwSet" + kind + "Callback", 7L, 6L), kind);
+		}
+		assertTrue(((Map<String, Long>) glfw.get(GLFW, "REGISTERED")).isEmpty(), "GLFW can still call the game");
+
+		assertEquals(0, glfw.call(GLFW, "glfwGetKey", 7L, 32));
+		assertEquals(0, glfw.call(GLFW, "glfwGetMouseButton", 7L, 0));
+		assertEquals("0.0 0.0", cursor());
+		clicker(glfw).click(10.5, 20, 1);
+		assertEquals(Arrays.asList("[7, 10.5, 20.0]", "[7, 1, 1, 0]", "[7, 1, 0, 0]"), seen);
+		assertEquals("10.5 20.0", cursor());
+	}
+
+	/** Asks in both ways GLFW offers, each with one value left out too. */
+	String cursor() throws Exception {
+		Method buffers = glfw.loadClass(GLFW).getMethod("glfwGetCursorPos", long.class, DoubleBuffer.class, DoubleBuffer.class);
+		DoubleBuffer x = DoubleBuffer.allocate(3);
+		DoubleBuffer y = DoubleBuffer.allocate(3);
+		x.position(1); // LWJGL writes at the position and leaves it alone
+		buffers.invoke(null, 7L, x, null);
+		buffers.invoke(null, 7L, null, y);
+		assertEquals(1, x.position());
+		Method arrays = glfw.loadClass(GLFW).getMethod("glfwGetCursorPos", long.class, double[].class, double[].class);
+		double[] x2 = {1};
+		double[] y2 = {1};
+		arrays.invoke(null, 7L, x2, null);
+		arrays.invoke(null, 7L, null, y2);
+		assertEquals(x.get(1) + " " + y.get(0), x2[0] + " " + y2[0]);
+		return x2[0] + " " + y2[0];
+	}
+
+	/** Mods do that to see the input first, and call the game's callback themselves. */
+	@Test
+	void aModThatReplacesACallbackGetsTheClickAndThePreviousCallback() throws Exception {
+		for (boolean ignore : new boolean[] {true, false}) {
+			options(false, ignore);
+			Library glfw = new Library("org.lwjgl.glfw.");
+			List<String> game = new ArrayList<>();
+			Class<?> type = glfw.loadClass("org.lwjgl.glfw.GLFWCursorPosCallbackI");
+			Object[] previous = new Object[1];
+			assertNull(glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, proxy(glfw, type, args -> game.add("game " + args[1]))));
+			assertNull(glfw.call(GLFW, "glfwSetCursorPosCallback", 8L, null), "from another window");
+			previous[0] = glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, proxy(glfw, type, args -> {
+				game.add("mod " + args[1]);
+				type.getMethod("invoke", long.class, double.class, double.class).invoke(previous[0], args);
+			}));
+			glfw.call(GLFW, "glfwSetMouseButtonCallback", 7L, proxy(glfw, glfw.loadClass("org.lwjgl.glfw.GLFWMouseButtonCallbackI"), args -> {}));
+			Clicker.of(hooks).click(10, 20, 0);
+			assertEquals("[mod 10.0, game 10.0]", game.toString());
+
+			glfw.call(GLFW, "glfwDestroyWindow", 7L); // the next window may get the same number, but not the callbacks
+			assertNull(glfw.call(GLFW, "glfwSetCursorPosCallback", 7L, null));
+		}
+	}
+
+	interface Body {
+		void run(Object[] args) throws Exception;
+	}
+
+	static Object proxy(Library library, Class<?> type, Body body) {
+		return Proxy.newProxyInstance(library, new Class<?>[] {type}, (p, m, args) -> {
+			body.run(args);
+			return null;
+		});
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void ignoredSdlInputNeverReachesTheGameButClicksAndWindowEventsDo() throws Exception {
+		options(false, true);
+		Queue<int[]> queue = (Queue<int[]>) sdl.get(SDL + "SDLEvents", "QUEUE");
+		for (int type : new int[] {0x300, 0x301, 0x302, 0x303, 0x307, 0x400, 0x401, 0x402, 0x403, 0x210}) queue.add(new int[] {type, 1});
+		clicker(sdl).click(10.5, 20, 1);
+		for (int type : new int[] {0x100, 0x304, 0x401}) queue.add(new int[] {type, 0});
+
+		Object event = sdl.call(SDL + "SDL_Event", "calloc");
+		List<String> seen = new ArrayList<>();
+		while ((Boolean) sdl.call(SDL + "SDLEvents", "SDL_PollEvent", event)) {
+			seen.add(Integer.toHexString((Integer) event.getClass().getMethod("type").invoke(event)));
+		}
+		assertEquals("[210, 400, 401, 402, 100, 304]", seen.toString());
+
+		FloatBuffer x = FloatBuffer.allocate(1);
+		FloatBuffer y = FloatBuffer.allocate(1);
+		assertEquals(0, sdl.call(SDL + "SDLMouse", "SDL_GetMouseState", x, y));
+		assertEquals("10.5 20.0", x.get(0) + " " + y.get(0)); // where the bridge clicked
+		assertEquals(0, sdl.call(SDL + "SDLMouse", "SDL_GetMouseState", null, null));
+		for (String moved : new String[] {"SDL_GetRelativeMouseState", "SDL_GetGlobalMouseState"}) {
+			assertEquals(0, sdl.call(SDL + "SDLMouse", moved, x, y));
+			assertEquals("0.0 0.0", x.get(0) + " " + y.get(0), moved);
+		}
+		ByteBuffer keys = (ByteBuffer) sdl.call(SDL + "SDLKeyboard", "SDL_GetKeyboardState");
+		assertEquals(512, keys.remaining());
+		for (int i = 0; i < 512; i++) assertEquals(0, keys.get(i));
+		assertEquals((short) 0, sdl.call(SDL + "SDLKeyboard", "SDL_GetModState"));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void ignoredLwjgl2InputNeverReachesTheGameButClicksDo() throws Exception {
+		options(false, true);
+		((Queue<int[]>) lwjgl2.get(MOUSE, "REAL")).add(new int[] {0, 5, 6});
+		((Queue<Integer>) lwjgl2.get("org.lwjgl.input.Keyboard", "REAL")).add(32);
+		lwjgl2.call(MOUSE, "poll");
+		lwjgl2.call("org.lwjgl.input.Keyboard", "poll");
+		assertEquals(false, lwjgl2.call(MOUSE, "next"));
+		assertEquals("false 0 0 0", lwjgl2.call(MOUSE, "polled"));
+		assertEquals(false, lwjgl2.call("org.lwjgl.input.Keyboard", "next"));
+		assertEquals(false, lwjgl2.call("org.lwjgl.input.Keyboard", "isKeyDown", 32));
+
+		clicker(lwjgl2).click(10, 20, 0);
+		lwjgl2.call(MOUSE, "poll");
+		assertEquals(true, lwjgl2.call(MOUSE, "next"));
+		assertTrue(lwjgl2.call(MOUSE, "event").toString().startsWith("0 true 10 459"));
+		assertEquals(true, lwjgl2.call(MOUSE, "next"));
+		assertEquals(false, lwjgl2.call(MOUSE, "next"));
+		assertEquals("false 10 459 0", lwjgl2.call(MOUSE, "polled")); // the pointer stays where the bridge clicked
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void withoutIgnoreInputTheRealInputArrives() throws Exception {
+		for (boolean hook : new boolean[] {true, false}) {
+			options(false, !hook);
+			if (!hook) remove();
+			Library glfw = new Library("org.lwjgl.glfw.");
+			glfw.call(GLFW, "nglfwSetKeyCallback", 7L, 5L);
+			assertEquals("{key 7=5}", glfw.get(GLFW, "REGISTERED").toString());
+			assertEquals(1, glfw.call(GLFW, "glfwGetKey", 7L, 32));
+			Library sdl = new Library("org.lwjgl.sdl.", "org.lwjgl.PointerBuffer");
+			((Queue<int[]>) sdl.get(SDL + "SDLEvents", "QUEUE")).add(new int[] {0x300, 1});
+			assertEquals(true, sdl.call(SDL + "SDLEvents", "SDL_PollEvent", sdl.call(SDL + "SDL_Event", "calloc")));
+			assertEquals((short) 3, sdl.call(SDL + "SDLKeyboard", "SDL_GetModState"));
+			Library lwjgl2 = new Library("org.lwjgl.input.", "org.lwjgl.opengl.");
+			((Queue<Integer>) lwjgl2.get("org.lwjgl.input.Keyboard", "REAL")).add(32);
+			lwjgl2.call("org.lwjgl.input.Keyboard", "poll");
+			assertEquals(true, lwjgl2.call("org.lwjgl.input.Keyboard", "next"));
+		}
 	}
 
 	@Test

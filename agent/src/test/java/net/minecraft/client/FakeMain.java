@@ -10,6 +10,8 @@ public class FakeMain {
 		System.out.println("init by " + Minecraft.INIT_THREAD);
 		org.lwjgl.sdl.SDLMouse.SDL_SetWindowRelativeMouseMode(90, true);
 		System.out.println("properties " + System.getProperties().values().stream().allMatch(v -> v instanceof String));
+		org.lwjgl.sdl.SDLVideo.SDL_CreateWindow("title", 854, 480, 0);
+		System.out.println("window " + org.lwjgl.sdl.SDLVideo.CALLS + " modifiers " + org.lwjgl.sdl.SDLKeyboard.SDL_GetModState());
 		System.out.println("mouse " + org.lwjgl.sdl.SDLMouse.CALLS);
 		if (args.length > 0) {
 			game.execute(() -> game.stop());

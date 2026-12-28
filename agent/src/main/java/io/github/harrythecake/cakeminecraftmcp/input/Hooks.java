@@ -1,6 +1,9 @@
 package io.github.harrythecake.cakeminecraftmcp.input;
 
 import io.github.harrythecake.cakeminecraftmcp.core.Log;
+import java.nio.ByteBuffer;
+import java.nio.DoubleBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Queue;
@@ -31,6 +34,12 @@ public final class Hooks implements Function<Object[], Object> {
 	private final Queue<int[]> events = new ArrayDeque<>();
 	/** LWJGL 2: the window that is about to be replaced was the active one. */
 	private boolean wasActive;
+	/** While the real input is ignored: method and window → address of the callback GLFW doesn't get. */
+	private final Map<String, Long> withheld = new ConcurrentHashMap<>();
+	/** Where the bridge clicked last, in window units. */
+	private double pointerX;
+	private double pointerY;
+	private static final ByteBuffer NO_KEYS = ByteBuffer.allocateDirect(512); // SDL_SCANCODE_COUNT
 
 	final boolean quietStart;
 	final boolean ignoreInput;
@@ -52,6 +61,12 @@ public final class Hooks implements Function<Object[], Object> {
 	/** Null if the game hasn't loaded this class. */
 	ClassLoader loader(String type) {
 		return loaded.get(type);
+	}
+
+	/** What the game gets if it asks for the position while the real mouse is ignored. */
+	void pointAt(double x, double y) {
+		pointerX = x;
+		pointerY = y;
 	}
 
 	void addClick(int button, int x, int y) {
@@ -87,7 +102,9 @@ public final class Hooks implements Function<Object[], Object> {
 					return null;
 				case "glfwDestroyWindow":
 					callbacks.values().removeIf(c -> c[1].equals(call[1]));
+					withheld.keySet().removeIf(key -> key.endsWith(" " + call[1]));
 					return null;
+				// quiet start
 				case "nglfwCreateWindow":
 					call(InputTransformer.GLFW, "org.lwjgl.glfw.GLFW", "glfwWindowHint", GLFW_FOCUSED, 0);
 					if (knowsFocusOnShow()) call(InputTransformer.GLFW, "org.lwjgl.glfw.GLFW", "glfwWindowHint", GLFW_FOCUS_ON_SHOW, 0);
@@ -104,6 +121,40 @@ public final class Hooks implements Function<Object[], Object> {
 				case "setForegroundWindow":
 				case "grabFocus":
 					return wasActive ? null : Boolean.TRUE;
+				// ignore the real input
+				case "nglfwSetCursorPosCallback":
+				case "nglfwSetMouseButtonCallback":
+				case "nglfwSetScrollCallback":
+				case "nglfwSetKeyCallback":
+				case "nglfwSetCharCallback":
+				case "nglfwSetCharModsCallback":
+					Long previous = withheld.put(call[0] + " " + call[1], (Long) call[2]);
+					return previous == null ? Long.valueOf(0) : previous;
+				case "glfwGetKey":
+				case "glfwGetMouseButton":
+					return 0;
+				case "glfwGetCursorPos":
+					put(call[2], pointerX);
+					put(call[3], pointerY);
+					return Boolean.TRUE;
+				case "SDL_PollEvent":
+					return pollSdl(call[1]);
+				case "SDL_GetMouseState":
+					put(call[1], pointerX);
+					put(call[2], pointerY);
+					return 0;
+				case "SDL_GetRelativeMouseState":
+				case "SDL_GetGlobalMouseState":
+					put(call[1], 0);
+					put(call[2], 0);
+					return 0;
+				case "SDL_GetKeyboardState":
+					return NO_KEYS.duplicate(); // the game may move the position
+				case "SDL_GetModState":
+					return (short) 0;
+				case "poll": // LWJGL 2
+					return Boolean.TRUE;
+				// always
 				case "glfwSetInputMode":
 					boolean captures = (Integer) call[2] == GLFW_CURSOR && (Integer) call[3] == GLFW_CURSOR_DISABLED;
 					return captures ? GLFW_CURSOR_NORMAL : call[3];
@@ -118,6 +169,24 @@ public final class Hooks implements Function<Object[], Object> {
 			Log.line("input: " + e);
 			return call[0].equals("glfwSetInputMode") || call[0].equals("showWindow") ? call[call.length - 1] : null;
 		}
+	}
+
+	/** Asks SDL until there is no event left or one the game may see. */
+	private static Object pollSdl(Object event) {
+		if (event == null) return null; // only asks whether there is an event
+		ClassLoader game = event.getClass().getClassLoader();
+		Object address = Clicker.call(game, SdlClicker.EVENT, event, "address");
+		while ((Boolean) Clicker.call(game, "org.lwjgl.sdl.SDLEvents", null, "nSDL_PollEvent", address)) {
+			if (!SdlClicker.isRealInput(game, event)) return true;
+		}
+		return false;
+	}
+
+	/** Writes the value where the C function would. Null: the caller doesn't want it. */
+	private static void put(Object target, double value) {
+		if (target instanceof double[]) ((double[]) target)[0] = value;
+		if (target instanceof DoubleBuffer) ((DoubleBuffer) target).put(((DoubleBuffer) target).position(), value);
+		if (target instanceof FloatBuffer) ((FloatBuffer) target).put(((FloatBuffer) target).position(), (float) value);
 	}
 
 	/** A static method of the library that was loaded together with this class. */

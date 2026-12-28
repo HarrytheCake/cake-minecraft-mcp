@@ -5,14 +5,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 
-/** Stand-in with the members of LWJGL 2.9.4. */
+/** Stand-in with the members of LWJGL 2.9.4: poll fetches from the system what the other methods report. */
 public class Mouse {
 	public static final List<String> CALLS = new ArrayList<>();
 	/** Events of the real mouse: button, x, y. */
 	public static final Queue<int[]> REAL = new ArrayDeque<>();
+	private static final Queue<int[]> READ = new ArrayDeque<>();
 
 	private static int x;
 	private static int y;
+	private static int dwheel;
+	private static boolean down;
 	private static int eventButton;
 	private static boolean eventState;
 	private static int event_dx;
@@ -22,8 +25,22 @@ public class Mouse {
 	private static int event_y;
 	private static long event_nanos;
 
+	public static void poll() {
+		for (int[] e; (e = REAL.poll()) != null; ) {
+			READ.add(e);
+			x = e[1];
+			y = e[2];
+			dwheel += 120;
+			down = true;
+		}
+	}
+
+	public static String polled() {
+		return down + " " + x + " " + y + " " + dwheel;
+	}
+
 	public static boolean next() {
-		int[] e = REAL.poll();
+		int[] e = READ.poll();
 		if (e == null) return false;
 		eventButton = e[0];
 		event_x = e[1];

@@ -16,7 +16,7 @@ public abstract class Clicker {
 		ClassLoader sdl = hooks.loader(InputTransformer.SDL_EVENTS);
 		ClassLoader lwjgl2 = hooks.loader(InputTransformer.MOUSE);
 		if (glfw != null && !hooks.callbacks.isEmpty()) return new GlfwClicker(glfw, hooks);
-		if (sdl != null) return new SdlClicker(sdl);
+		if (sdl != null) return new SdlClicker(sdl, hooks);
 		if (glfw != null) return new GlfwClicker(glfw, hooks);
 		if (lwjgl2 != null) return new Lwjgl2Clicker(lwjgl2, hooks);
 		throw new BridgeError("NO_WINDOW", "The game hasn't loaded an input library the bridge knows (SDL, GLFW or LWJGL 2) yet.");

@@ -18,7 +18,7 @@ import org.objectweb.asm.Type;
 
 /**
  * Lets the bridge send clicks and stops the game from capturing the real mouse. With the session's options it also keeps
- * new windows in the background. Without an option its methods stay as they are; without {@link Hooks#installed} all do.
+ * new windows in the background and hides the real input from the game. Without an option its methods stay as they are; without {@link Hooks#installed} all do.
  */
 public final class InputTransformer implements ClassFileTransformer {
 	static final String GLFW = "org/lwjgl/glfw/GLFW";
@@ -26,6 +26,7 @@ public final class InputTransformer implements ClassFileTransformer {
 	static final String SDL_EVENTS = "org/lwjgl/sdl/SDLEvents";
 	static final String SDL_VIDEO = "org/lwjgl/sdl/SDLVideo";
 	static final String WINDOWS_DISPLAY = "org/lwjgl/opengl/WindowsDisplay";
+	private static final String SDL_MOUSE = "org/lwjgl/sdl/SDLMouse";
 	private static final Set<String> LIBRARIES = new HashSet<>(Arrays.asList(GLFW, MOUSE, SDL_EVENTS, SDL_VIDEO, WINDOWS_DISPLAY));
 	private static final String CREATE_WINDOW = "createWindow(Lorg/lwjgl/opengl/DrawableLWJGL;Lorg/lwjgl/opengl/DisplayMode;Ljava/awt/Canvas;II)";
 	/** What LWJGL 2 calls in createWindow to bring the window to the front. Two are native, so the calls are changed instead. */
@@ -42,11 +43,27 @@ public final class InputTransformer implements ClassFileTransformer {
 				"glfwSetMouseButtonCallback(JLorg/lwjgl/glfw/GLFWMouseButtonCallbackI;)", "glfwSetInputMode(JII)",
 				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)");
 		change(MOUSE, "next()", "setGrabbed(Z)", "setCursorPosition(II)");
-		change("org/lwjgl/sdl/SDLMouse", "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
+		change(SDL_MOUSE, "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
 		if (hooks.quietStart) {
 			change(GLFW, "nglfwCreateWindow(IIJJJ)"); // both variants of glfwCreateWindow end here
 			change(SDL_VIDEO, "nSDL_CreateWindow(JIIJ)", "SDL_CreateWindowWithProperties(I)");
 			change(WINDOWS_DISPLAY, CREATE_WINDOW, "destroyWindow()");
+		}
+		if (hooks.ignoreInput) {
+			// glfwSet…Callback ends here with the callback's address, and turns the address of the previous one back into an object
+			for (String kind : new String[] {"CursorPos", "MouseButton", "Scroll", "Key", "Char", "CharMods"}) {
+				change(GLFW, "nglfwSet" + kind + "Callback(JJ)");
+			}
+			change(GLFW, "glfwGetKey(JI)", "glfwGetMouseButton(JI)", "glfwGetCursorPos(J[D[D)",
+					"glfwGetCursorPos(JLjava/nio/DoubleBuffer;Ljava/nio/DoubleBuffer;)");
+			change(SDL_EVENTS, "SDL_PollEvent(Lorg/lwjgl/sdl/SDL_Event;)");
+			for (String kind : new String[] {"", "Relative", "Global"}) {
+				change(SDL_MOUSE, "SDL_Get" + kind + "MouseState(Ljava/nio/FloatBuffer;Ljava/nio/FloatBuffer;)");
+			}
+			change("org/lwjgl/sdl/SDLKeyboard", "SDL_GetKeyboardState()", "SDL_GetModState()");
+			// without poll LWJGL 2 fetches nothing from the system: no events, and every value stays at rest
+			change(MOUSE, "poll()");
+			change("org/lwjgl/input/Keyboard", "poll()");
 		}
 	}
 
@@ -255,6 +272,12 @@ public final class InputTransformer implements ClassFileTransformer {
 					break;
 				case Type.INT:
 					unbox("java/lang/Integer", "intValue", "()I");
+					break;
+				case Type.SHORT:
+					unbox("java/lang/Short", "shortValue", "()S");
+					break;
+				case Type.BOOLEAN:
+					unbox("java/lang/Boolean", "booleanValue", "()Z");
 					break;
 				default:
 					visitTypeInsn(Opcodes.CHECKCAST, result.getInternalName());
