@@ -1,5 +1,6 @@
 """The world an agent plays in is a copy. Everything else in saves belongs to the author."""
 import _winapi
+import gzip
 import msvcrt
 import os
 import stat
@@ -191,3 +192,16 @@ def test_an_interrupted_deletion_can_be_repeated(folders, monkeypatch):
     assert monkey and (copy / MARKER).exists()
     copy_world(template, run)
     assert 'zz' not in files(copy)
+
+
+@pytest.mark.parametrize('before', [b'\0', b'\1'])
+def test_commands_work_in_the_copy(tmp_path, before):
+    """In a world without cheats the game refuses nearly every command."""
+    template, run = tmp_path / 'template', tmp_path / 'run'
+    template.mkdir()
+    level = b'\x0a\0\0\x01\0\x0dallowCommands%s\x01\0\x08hardcore\0\0'
+    data = gzip.compress(level % before)
+    (template / 'level.dat').write_bytes(data)
+    copy_world(template, run)
+    assert gzip.decompress((run / 'saves' / WORLD / 'level.dat').read_bytes()) == level % b'\1'
+    assert (template / 'level.dat').read_bytes() == data

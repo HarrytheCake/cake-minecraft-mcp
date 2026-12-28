@@ -1,8 +1,10 @@
 """Copies the author's template world into the run folder. Of all worlds there, only this copy is ever changed or deleted."""
+import gzip
 import os
 import shutil
 import stat
 import threading
+import zlib
 from pathlib import Path
 
 from .client import BridgeError
@@ -11,6 +13,7 @@ WORLD = 'cake-minecraft-mcp'  # the folder in saves
 MARKER = 'cake-minecraft-mcp-copy.txt'
 MARKER_TEXT = 'cake-minecraft-mcp made this copy of a world and replaces it at its next start. Without this file it leaves the world alone.\n'
 LOCK = 'session.lock'
+CHEATS = b'\x01\0\x0dallowCommands'  # one byte with this name; its value follows
 
 
 def copy_world(template: Path | None, run_dir: Path, cancel: threading.Event | None = None) -> None:
@@ -33,8 +36,19 @@ def copy_world(template: Path | None, run_dir: Path, cancel: threading.Event | N
         target.mkdir(parents=True)
         (target / MARKER).write_text(MARKER_TEXT, encoding='utf-8')  # first, so half a copy is ours as well
         shutil.copytree(template, target, ignore=shutil.ignore_patterns(LOCK, MARKER), copy_function=copy_file, dirs_exist_ok=True)
+        _allow_commands(target / 'level.dat')
     except OSError as e:  # shutil.Error too
         raise BridgeError('WORLD_NOT_COPIED', f'The template world could not be copied to {target}: {str(e)[:500]}') from None
+
+
+def _allow_commands(level: Path) -> None:
+    """In a world without cheats the game refuses nearly every command."""
+    try:
+        data = gzip.decompress(level.read_bytes())
+    except (gzip.BadGzipFile, EOFError, zlib.error):
+        return  # nothing we know: the game will say what's wrong with it
+    if CHEATS + b'\0' in data:
+        level.write_bytes(gzip.compress(data.replace(CHEATS + b'\0', CHEATS + b'\1', 1)))
 
 
 def _check_template(template: Path | None, target: Path) -> None:
