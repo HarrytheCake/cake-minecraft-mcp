@@ -1,0 +1,13 @@
+// The smallest Forge project that starts Minecraft 1.12.2. Its mod does nothing: the bridge is what's being tested.
+plugins {
+	id 'java'
+	id 'com.gtnewhorizons.retrofuturagradle' version '2.0.10' // build tool only, LGPL-2.1; nothing of it is shipped
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(8) }
+}
+
+minecraft {
+	mcVersion = '1.12.2'
+}
