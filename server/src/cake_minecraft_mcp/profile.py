@@ -1,6 +1,7 @@
 """How to start one mod project. Profiles hold local paths, so they stay outside every repo."""
+import re
 import tomllib
-from dataclasses import MISSING, dataclass, fields
+from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 
 from .client import BridgeError
@@ -18,6 +19,8 @@ class Profile:
     gradle_java: Path
     run_dir: Path
     start_timeout_s: int = 900
+    quiet_start: bool = True
+    ignore_input: bool = False
     probe_click: tuple[int, int] = (0, 0)
     probe_screen: str = ''
 
@@ -51,6 +54,10 @@ class Profile:
                 data[name] = tuple(value) if ok else value
             elif name == 'start_timeout_s':
                 ok = type(value) is int and value > 0
+            elif field.type is bool:
+                ok = isinstance(value, bool)
+            elif name == 'name':  # becomes part of a folder's name
+                ok = isinstance(value, str) and re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]+', value) and value.strip('. ') == value
             else:
                 ok = isinstance(value, str) and value
             if not ok:
@@ -60,3 +67,27 @@ class Profile:
         if run_dir == project or not run_dir.is_relative_to(project):
             raise bad('run_dir must be a folder inside the project')
         return Profile(**data | {'project': project, 'run_dir': run_dir, 'gradle_java': Path(data['gradle_java'])})
+
+
+def _files(folder: Path) -> dict[str, Path]:
+    return {path.stem: path for path in sorted(folder.glob('*.toml'))}
+
+
+def load_by_name(folder: Path, name: str) -> Profile:
+    """Only a name from the folder's own list works, so a caller can't point at any other file."""
+    files = _files(folder)
+    if name not in files:
+        known = f'Known: {", ".join(files)}.' if files else f'There are no profiles yet. Put one in {folder}.'
+        raise BridgeError('UNKNOWN_PROFILE', f'There is no profile with this name. {known}')
+    return replace(Profile.load(files[name]), name=name)
+
+
+def list_profiles(folder: Path) -> list[dict]:
+    found = []
+    for name in _files(folder):
+        try:
+            profile = load_by_name(folder, name)
+            found.append({'name': name, 'minecraft': profile.mc_version, 'loader': profile.loader})
+        except BridgeError as e:
+            found.append({'name': name, 'problem': str(e)})
+    return found
