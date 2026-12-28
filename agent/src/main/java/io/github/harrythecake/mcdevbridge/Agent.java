@@ -5,10 +5,12 @@ import io.github.harrythecake.mcdevbridge.core.Log;
 import io.github.harrythecake.mcdevbridge.core.Session;
 import io.github.harrythecake.mcdevbridge.game.Game;
 import io.github.harrythecake.mcdevbridge.game.Names;
+import io.github.harrythecake.mcdevbridge.game.Screenshots;
 import io.github.harrythecake.mcdevbridge.input.ClickOperations;
 import io.github.harrythecake.mcdevbridge.input.Clicker;
 import io.github.harrythecake.mcdevbridge.input.Hooks;
 import io.github.harrythecake.mcdevbridge.input.InputTransformer;
+import java.io.File;
 import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
@@ -54,7 +56,7 @@ public final class Agent {
 
 	private static void connect(Session session, Names names, Hooks hooks, Instrumentation java) throws IOException, InterruptedException {
 		Game game = new Game(names, waitForClient(names, java));
-		int port = new BridgeServer(session.token, operations(game, hooks)).start();
+		int port = new BridgeServer(session.token, operations(game, session.gameId, hooks)).start();
 
 		RuntimeMXBean jvm = ManagementFactory.getRuntimeMXBean(); // Java 8 has no ProcessHandle
 		Map<String, Object> info = new LinkedHashMap<>();
@@ -69,7 +71,7 @@ public final class Agent {
 		Log.line("active for " + session.gameId);
 	}
 
-	private static Map<String, BridgeServer.Operation> operations(Game game, Hooks hooks) {
+	private static Map<String, BridgeServer.Operation> operations(Game game, String gameId, Hooks hooks) {
 		Map<String, BridgeServer.Operation> operations = new HashMap<>();
 		operations.put("status", args -> game.status());
 		operations.put("stop", args -> {
@@ -80,7 +82,11 @@ public final class Agent {
 			});
 			return Collections.emptyMap();
 		});
-		new ClickOperations(game, Clicker.find(game.client().getClass().getClassLoader(), hooks)).addTo(operations);
+		Clicker clicker = Clicker.find(game.client().getClass().getClassLoader(), hooks);
+		new ClickOperations(game, clicker).addTo(operations);
+		// the game's folder is its working directory in every dev run
+		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), gameId);
+		operations.put("screenshot", args -> screenshots.take());
 		return operations;
 	}
 

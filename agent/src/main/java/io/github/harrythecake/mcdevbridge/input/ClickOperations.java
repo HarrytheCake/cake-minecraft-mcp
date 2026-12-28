@@ -12,10 +12,16 @@ public final class ClickOperations {
 
 	private final Game game;
 	private final Clicker clicker;
+	private final long readLimitMs;
 
 	public ClickOperations(Game game, Clicker clicker) {
+		this(game, clicker, READ_LIMIT_MS);
+	}
+
+	ClickOperations(Game game, Clicker clicker, long readLimitMs) {
 		this.game = game;
 		this.clicker = clicker;
+		this.readLimitMs = readLimitMs;
 	}
 
 	public void addTo(Map<String, Operation> operations) {
@@ -40,15 +46,16 @@ public final class ClickOperations {
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("before", game.onMainThread(() -> {
 			int[] size = clicker.windowSize();
+			if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
 			if (!(x >= 0 && y >= 0 && x < size[0] && y < size[1])) {
-				throw bad("The point is outside the window, which is " + size[0] + "×" + size[1] + " (0×0 means minimised).");
+				throw bad("The point is outside the window, which is " + size[0] + "x" + size[1] + ".");
 			}
 			Map<String, Object> before = game.statusNow();
 			clicker.click(x, y, (int) button);
 			return before;
 		}));
 		// 1.12 reads the mouse 20 times a second, SDL once a frame: wait for that, then one more turn
-		long end = System.nanoTime() + READ_LIMIT_MS * 1_000_000;
+		long end = System.nanoTime() + readLimitMs * 1_000_000;
 		while (game.onMainThread(clicker::pending)) {
 			if (System.nanoTime() > end) throw new BridgeError("CLICK_NOT_READ", "The game didn't read the click. It may be loading.");
 			Thread.sleep(10);

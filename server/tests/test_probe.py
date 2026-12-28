@@ -55,3 +55,22 @@ def test_click_that_opens_a_screen_too_early(tmp_path, monkeypatch, capsys):
     result, out = run(tmp_path, monkeypatch, capsys, 'jumpy', '--checks', 'click')
     assert result == 1
     assert 'FAIL fake click' in out
+
+
+def test_screenshot(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, '', '--checks', 'status,click,screenshot', '--out', str(tmp_path / 'out'))
+    assert result == 0
+    assert 'PASS fake screenshot' in out and 'PASS fake click' in out
+    assert sorted(p.name for p in (tmp_path / 'out').iterdir()) == ['fake-1-1-before.png', 'fake-1-2-after.png']
+
+
+def test_screenshot_that_does_not_change(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'same_picture', '--checks', 'screenshot')
+    assert result == 1
+    assert 'FAIL fake screenshot' in out and 'same' in out
+
+
+def test_screenshot_of_the_wrong_size(tmp_path, monkeypatch, capsys):
+    result, out = run(tmp_path, monkeypatch, capsys, 'wrong_size', '--checks', 'screenshot')
+    assert result == 1
+    assert 'FAIL fake screenshot' in out and '4x2' in out

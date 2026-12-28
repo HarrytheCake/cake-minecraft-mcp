@@ -35,7 +35,7 @@ class AgentTest {
 				System.getProperty("java.home") + "/bin/java", "-javaagent:" + System.getProperty("agent.jar") + "=" + session,
 				"-cp", classes, "net.minecraft.client.FakeMain"));
 		cmd.addAll(java.util.Arrays.asList(args));
-		process = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(dir.resolve("out.txt").toFile()).start();
+		process = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).redirectOutput(dir.resolve("out.txt").toFile()).start();
 	}
 
 	@AfterEach
@@ -85,6 +85,9 @@ class AgentTest {
 		assertEquals("{width=854, height=480}", call(port, "window").get("result").toString().replace(".0", ""));
 		assertEquals("{before={state=title, screen=TitleScreen, singleplayer=false}, after={state=menu, screen=OptionsScreen, singleplayer=false}}",
 				call(port, "click", "{\"x\":10,\"y\":20}").get("result").toString());
+		Map<?, ?> picture = (Map<?, ?>) call(port, "screenshot").get("result");
+		assertTrue(Files.isRegularFile(dir.resolve("screenshots").resolve("bridge-a-1-1.png")), picture.toString());
+		assertEquals(40.0, picture.get("width"));
 		for (String wrong : new String[] {"{}", "{\"x\":\"a\",\"y\":1}", "{\"x\":-1,\"y\":1}", "{\"x\":1,\"y\":480}", "{\"x\":1,\"y\":1,\"button\":3}"}) {
 			assertEquals("BAD_REQUEST", ((Map<?, ?>) call(port, "click", wrong).get("error")).get("code"), wrong);
 		}

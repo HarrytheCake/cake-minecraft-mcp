@@ -22,6 +22,30 @@ public class Minecraft implements Executor {
 
 	public static class OptionsScreen {}
 
+	/** 26.4.1 */
+	public static class GameRenderer {
+		public RenderTarget mainRenderTarget() {
+			return new RenderTarget("new");
+		}
+	}
+
+	public final GameRenderer gameRenderer = new GameRenderer();
+
+	/** 1.20.4 */
+	public RenderTarget getMainRenderTarget() {
+		return new RenderTarget("main");
+	}
+
+	/** 1.12.2 */
+	public RenderTarget getFramebuffer() {
+		return new RenderTarget("old");
+	}
+
+	/** 1.12.2 */
+	public void addScheduledTask(Runnable task) {
+		tasks.add(task);
+	}
+
 	public Minecraft() {
 		instance = this;
 	}

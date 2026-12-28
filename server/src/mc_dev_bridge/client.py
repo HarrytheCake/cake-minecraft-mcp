@@ -13,7 +13,7 @@ class BridgeError(Exception):
         self.code = code
 
 
-def call(port: int, token: str, operation: str, args: dict, timeout_s: float = 15) -> dict:
+def call(port: int, token: str, operation: str, args: dict, timeout_s: float = 30) -> dict:
     # A direct connection to this PC: proxy settings must never see the token
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout_s)
     try:
