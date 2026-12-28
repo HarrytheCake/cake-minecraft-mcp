@@ -11,6 +11,7 @@ from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.launcher import Launcher
 from cake_minecraft_mcp.profile import Profile
 from cake_minecraft_mcp.system import process_started_ms
+from cake_minecraft_mcp.worldcopy import WORLD
 
 REPO = Path(__file__).parents[2]
 AGENT = REPO / 'agent/build/libs/cake-minecraft-mcp-agent.jar'
@@ -23,6 +24,12 @@ pytestmark = [pytest.mark.xdist_group('gradle'),  # one after the other, in one 
 OWN = """
 public class Own {
     public static void main(String[] args) throws Exception {
+        if (java.util.Arrays.asList(args).contains("showing")) {
+            java.util.List<String> seen = new java.util.ArrayList<>(java.util.List.of(args));
+            seen.add(System.getProperty("mymod.text"));
+            java.nio.file.Files.write(java.nio.file.Path.of("arguments"), seen);
+            return;
+        }
         if (args[0].equals("failing")) throw new IllegalStateException("no renderer");
         ProcessHandle me = ProcessHandle.current();
         java.nio.file.Files.writeString(java.nio.file.Path.of("pids"), me.pid() + " " + me.parent().get().pid());
@@ -34,6 +41,8 @@ public class Own {
 
 @pytest.fixture
 def start(tmp_path):
+    (tmp_path / 'template').mkdir()
+    (tmp_path / 'template/level.dat').write_bytes(b'level')
     project = tmp_path / 'A(1)'
     shutil.copytree(REPO / 'gradle/wrapper', project / 'gradle/wrapper')
     shutil.copy(REPO / 'gradlew.bat', project)
@@ -42,7 +51,7 @@ def start(tmp_path):
     (project / 'src/main/java/Own.java').write_text(OWN)
     (project / 'build.gradle').write_text(f"""
 plugins {{ id 'java' }}
-['loading', 'failing'].each {{ name ->
+['loading', 'failing', 'showing'].each {{ name ->
     tasks.register(name, JavaExec) {{
         classpath = sourceSets.main.runtimeClasspath
         mainClass = 'Own'
@@ -61,7 +70,7 @@ tasks.register('runOther')
     yield lambda task=':runClient', version='1.20.4', **more: launcher.start(Profile(
         name='real', project=project, gradle=['gradlew.bat', '--console=plain'], task=task, mc_version=version,
         loader='fabric', names='mojang', gradle_java=Path(os.environ['JAVA_HOME']), run_dir=project / 'run',
-        start_timeout_s=60), **more)
+        start_timeout_s=60, world=tmp_path / 'template', allowed_jvm_args=('-Dmymod.',)), **more)
     for game in launcher.games:
         game.stop()
 
@@ -71,6 +80,16 @@ def test_start_click_and_stop(start):
     assert game.call('click', x=10, y=20)['after']['screen'] == 'OptionsScreen'
     assert game.stop() is True
     assert game.exit_code == 0
+
+
+@pytest.mark.parametrize('text', ['plain', 'two words, & 100% %PATH% (1)'])
+def test_arguments_arrive_unchanged(start, tmp_path, text):
+    """The task ends by itself, so the start fails, but its arguments are known."""
+    with pytest.raises(BridgeError) as e:
+        start(task=':showing', open_world=True, jvm_args=[f'-Dmymod.text={text}'])
+    assert e.value.code == 'GAME_ENDED_EARLY', e.value
+    seen = (tmp_path / 'A(1)/run/arguments').read_text(encoding='utf-8').splitlines()
+    assert seen == ['--quickPlaySingleplayer', WORLD, 'showing', text]  # the task's own argument is still there
 
 
 def test_a_version_without_names(start):

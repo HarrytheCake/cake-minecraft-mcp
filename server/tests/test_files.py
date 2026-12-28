@@ -91,6 +91,15 @@ def test_profile(tmp_path):
     assert profile.run_dir == tmp_path / '1.20.4' / 'run'
     assert profile.start_timeout_s == 900
     assert profile.probe_click == (163, 202)
+    assert profile.world is None and profile.allowed_jvm_args == ()
+
+
+def test_a_profile_with_a_world_and_jvm_arguments(tmp_path):
+    file = tmp_path / 'my-mod.toml'
+    for given, path in ((tmp_path / 'worlds/test', tmp_path / 'worlds/test'), ('worlds/test', tmp_path / 'worlds/test')):
+        file.write_text(GOOD.format(project=tmp_path) + f"world = '{given}'\nallowed_jvm_args = ['-Dmymod.', '-Xmx']\n")
+        profile = Profile.load(file)
+        assert profile.world == path and profile.allowed_jvm_args == ('-Dmymod.', '-Xmx')
 
 
 @pytest.mark.parametrize('change, word', [
@@ -102,6 +111,9 @@ def test_profile(tmp_path):
     (('names = "mojang"', 'names = "mojang"\nquiet_start = "yes"'), 'quiet_start'),
     (('names = "mojang"', 'names = "mojang"\nignore_input = 1'), 'ignore_input'),
     (('names = "mojang"', 'names = "mojang"\nname = "../x"'), 'name'),
+    (('names = "mojang"', 'names = "mojang"\nworld = ""'), 'world'),
+    (('names = "mojang"', 'names = "mojang"\nallowed_jvm_args = "-D"'), 'allowed_jvm_args'),
+    (('names = "mojang"', 'names = "mojang"\nallowed_jvm_args = ["-Da.", ""]'), 'allowed_jvm_args'),  # would allow everything
 ])
 def test_bad_profiles(tmp_path, change, word):
     file = tmp_path / 'my-mod.toml'

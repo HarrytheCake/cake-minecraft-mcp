@@ -1,4 +1,8 @@
-"""A stand-in for Gradle plus the game. FAKE_MODE, or a file fake_mode in the project, chooses how it behaves."""
+"""A stand-in for Gradle plus the game. FAKE_MODE, or a file fake_mode in the project, chooses how it behaves.
+
+The game has a real state: screens that change, a world whose time goes on, and a log. The commands of `World` below let a
+test change that state through the bridge.
+"""
 import json
 import os
 import signal
@@ -61,7 +65,6 @@ if mode == 'closed_loading':
     sys.exit(0)
 if mode == 'slow_start':
     time.sleep(60)
-screen = 'TitleScreen'
 SAVES = ('world', 'singleplayer_unknown', 'status_fails', 'busy_then_saves')  # needs 2 s to close
 
 
@@ -74,77 +77,276 @@ def picture(n: int, colour: int, width: int) -> dict:
     return {'path': str(path), 'width': width, 'height': 2}
 
 
+class Refused(Exception):
+    pass
+
+
+BUTTONS = {  # GUI coordinates; what a click opens, or None
+    'TitleScreen': [('Singleplayer', 63, 130, 'SelectWorldScreen'), ('Realms', 63, 160, None), ('Options...', 63, 192, 'OptionsScreen'),
+                    ('Twin', 200, 10, None), ('Twin', 200, 40, None)],
+    'OptionsScreen': [('Done', 100, 200, 'back')],
+    'PauseScreen': [('Back to Game', 100, 50, 'back')],
+}
+KEYS = {'key.inventory': 'InventoryScreen', 'key.advancements': 'AdvancementsScreen', 'key.jump': None}
+
+
+class Log:
+    """logs/latest.log as Fabric 1.20.4 writes it."""
+
+    def __init__(self):
+        self.path = Path('run/logs/latest.log')
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(b'')
+        self.line('[main/INFO] (FabricLoader) Loading Minecraft 1.20.4 with Fabric Loader 0.16.9')
+
+    def raw(self, text):
+        with self.path.open('ab') as f:
+            f.write(text.encode())
+
+    def line(self, text):
+        self.raw(f'[13:28:07] {text}\n')
+
+    def chat(self, text):
+        self.line('[Render thread/INFO] (Minecraft) [System] [CHAT] ' + text.replace('\n', '\\n'))
+
+
+class World:
+    """The game's state, and commands that change it."""
+
+    def __init__(self, log):
+        self.log = log
+        self.screen = 'TitleScreen'
+        self.opened = None  # when the world was opened
+        self.stands_at = None  # the tick at which the time stands still
+        self.multiplayer = {'multiplayer': True, 'multiplayer_unknown': None}.get(mode, False)
+        self.frozen = False
+        self.snapshot = 0
+        self.shown = {}  # snapshot -> (screen, its widgets and slots)
+        args = json.loads(os.environ.get('CAKE_MINECRAFT_MCP_RUN', '{}')).get('args', [])
+        self.quick_play = args[args.index('--quickPlaySingleplayer') + 1] if '--quickPlaySingleplayer' in args else None
+        if mode in ('world', 'world_stuck', 'multiplayer', 'multiplayer_unknown'):
+            self.open()
+
+    def open(self):
+        self.opened, self.screen, self.stands_at = time.time(), None, None
+
+    @property
+    def tick(self):
+        if self.opened is None:
+            return None
+        return self.stands_at if self.stands_at is not None else int((time.time() - self.opened) * 20)
+
+    def status(self):
+        age = time.time() - started
+        state = 'starting' if age < 0.4 else 'in_world' if self.opened else 'title' if self.screen == 'TitleScreen' else 'menu'
+        if self.quick_play and not self.opened and age >= 0.4:
+            if not (Path('run/saves') / self.quick_play / 'level.dat').is_file() or mode == 'world_ignored':
+                pass  # like the game: it stays at the title screen
+            elif mode == 'world_asks':
+                self.screen, state = 'BackupConfirmScreen', 'menu'
+            elif mode == 'world_slow' and age < 1:
+                pass
+            elif age < {'world_slow': 3, 'world_loads_long': 60}.get(mode, 1):
+                self.screen, state = 'LevelLoadingScreen', 'loading_world'
+            else:
+                self.open()
+                state = 'in_world'
+        return {'state': state, 'screen': self.screen, 'singleplayer': bool(self.opened) and self.multiplayer is False,
+                'multiplayer': self.multiplayer, 'tick': self.tick, 'not_available': []}
+
+    def show(self):
+        self.snapshot += 1
+        widgets = [{'id': f'{self.snapshot}.{n}', 'type': 'Button', 'text': text, 'x': x, 'y': y, 'width': 200, 'height': 20,
+                    'active': text != 'Realms'} for n, (text, x, y, _) in enumerate(BUTTONS.get(self.screen, []))]
+        slots = [{'id': f'{self.snapshot}.s0', 'index': 0, 'x': 8, 'y': 84, 'item': 'minecraft:diamond', 'name': '钻石', 'count': 3},
+                 {'id': f'{self.snapshot}.s1', 'index': 1, 'x': 26, 'y': 84}] if self.screen == 'InventoryScreen' else []
+        self.shown[self.snapshot] = self.screen, widgets + slots
+        return {'screen': self.screen, 'class': self.screen and f'net.minecraft.{self.screen}', 'title': self.screen or '',
+                'width': 427, 'height': 240, 'widgets': widgets, 'slots': slots, 'more': 0}
+
+    def click(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        before, found = self.status(), None
+        if 'target' in args:
+            screen, things = self.shown.get(int(args['target'].split('.')[0]), (None, []))
+            found = next((t for t in things if t['id'] == args['target']), None)
+            if screen != self.screen or not found:
+                raise Refused('SCREEN_CHANGED', 'The screen has changed. Look at it again.')
+        elif 'text' in args:
+            fitting = [w for w in self.show()['widgets'] if w['text'].lower() == args['text'].lower()]
+            if not fitting:
+                raise Refused('NO_SUCH_WIDGET', 'Texts here: ' + ', '.join(b[0] for b in BUTTONS.get(self.screen, [])))
+            if len(fitting) > 1:
+                raise Refused('SEVERAL_WIDGETS', 'Their ids: ' + ', '.join(w['id'] for w in fitting))
+            found = fitting[0]
+        if found and not found.get('active', True):
+            raise Refused('WIDGET_INACTIVE', 'It is switched off.')
+        scale = 1 if args.get('unit') == 'gui' else 2
+        x, y = (found['x'] + 1, found['y'] + 1) if found else (args['x'] / scale, args['y'] / scale)
+        if mode != 'dead_mouse':
+            for _, left, top, opens in BUTTONS.get(self.screen, []):
+                if left <= x < left + 200 and top <= y < top + 20 and opens:
+                    self.screen = opens if opens != 'back' else None if self.opened else 'TitleScreen'
+                    self.stands_at = None
+                    break
+        if mode == 'jumpy':
+            self.screen = 'OptionsScreen'
+        if mode == 'crosstalk' and self.screen == 'OptionsScreen':
+            (folder.parent / 'clicked').touch()
+        result = {'before': before, 'after': self.status()}
+        if found:
+            result['clicked'] = {'id': found['id'], 'type': found.get('type', 'Slot'), 'text': found.get('text', ''), 'x': x, 'y': y}
+        if mode == 'crash' and self.screen == 'OptionsScreen':
+            threading.Timer(0.1, os._exit, [1]).start()
+        return result
+
+    def open_screen(self, args):
+        before = self.status()
+        if 'key' in args:
+            if args['key'] not in KEYS:
+                raise Refused('NO_SUCH_KEY', 'Similar: ' + ', '.join(KEYS))
+            if self.screen:
+                raise Refused('SCREEN_OPEN', 'Close it first.')
+            if not KEYS[args['key']]:
+                raise Refused('NO_SCREEN_OPENED', 'No other screen showed within 2 s.')
+            self.screen = KEYS[args['key']]
+        elif 'class' in args:
+            if args['class'] != 'mymod.MyScreen':
+                raise Refused('UNSUPPORTED_SCREEN', 'It has no public constructor the bridge can use.')
+            self.screen = 'MyScreen'
+        elif args == {'close': True}:
+            self.screen = None if self.opened else 'TitleScreen'
+        return {'before': before, 'after': self.status()}
+
+    def command(self, args):
+        if self.opened is None:
+            raise Refused('NOT_IN_WORLD', 'Open a world first.')
+        name, _, rest = args['command'].removeprefix('/').partition(' ')
+        if name == 'say':
+            self.log.chat(f'[Dev] {rest}')
+        elif name == 'time':
+            self.log.chat('Set the time to 1000')
+        elif name == 'flood':
+            for n in range(int(rest)):
+                self.log.chat(f'line {n}')
+        elif name == 'later':  # later <seconds> <text>
+            threading.Timer(float(rest.split()[0]), self.log.chat, [rest.split(' ', 1)[1]]).start()
+        elif name == 'error_later':
+            line = '[13:28:07] [Render thread/ERROR] (mymod) no renderer'
+            threading.Timer(float(rest), lambda: print(line, flush=True)).start()
+        elif name == 'log':
+            self.log.line(rest)
+            print(rest, flush=True)
+        elif name == 'half':
+            self.log.raw(rest)
+        elif name == 'pause':
+            self.stands_at, self.screen = self.tick, 'PauseScreen'
+        elif name == 'leave':
+            self.opened, self.screen, self.quick_play = None, 'TitleScreen', None
+        elif name == 'join':
+            self.multiplayer = True
+        elif name == 'freeze':  # for some seconds
+            self.frozen = time.time() + float(rest)
+        elif name == 'crash':
+            threading.Timer(0.5, lambda: (crash(), os._exit(255))).start()
+        else:
+            self.log.chat('Unknown or incomplete command, see below for error')
+        return {}
+
+
+log = Log()
+world = World(log)
+
+
+def odd_status() -> dict:
+    """What `mode` makes of the status."""
+    result, age = world.status(), time.time() - started
+    if mode == 'crash_ready':
+        if age > 0.3:
+            crash()
+            os._exit(255)
+        result['state'] = 'starting'
+    if mode == 'noisy' and age > 1.5 and not (folder / 'noise').exists():
+        (folder / 'noise').touch()
+        print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
+    if mode == 'partly':
+        result['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
+    if mode.startswith('unknown') and (mode != 'unknown_then_title' or age < 1.5):
+        result |= {'state': 'unknown', 'screen': None, 'singleplayer': None}
+    if mode == 'singleplayer_unknown':
+        result['singleplayer'] = None
+    if mode in ('no_stop', 'unknown_no_stop'):
+        result['not_available'] = [{'operation': 'stop', 'why': 'client.stop is missing.'}]
+    if mode == 'status_fails' and age > 1:
+        raise Refused('INTERNAL', 'A mod broke the screen.')
+    if mode == 'hung' and age > 2:
+        raise Refused('GAME_NOT_RESPONDING', 'It may be frozen.')
+    return result
+
+
+def screenshot(args) -> dict:
+    shown = world.screen == 'OptionsScreen' and mode != 'same_picture'
+    width = {'wrong_size': 5, 'big_picture': 2000}.get(mode, 4)
+    result = picture(int(shown), 200 if shown else 100, width)
+    if width > args.get('max_size', width):
+        result['small'] = picture(int(shown) + 2, 50, args['max_size'])['path']
+    return result
+
+
+def stop() -> dict:
+    global first_stop
+    if mode == 'hung':
+        raise Refused('GAME_NOT_RESPONDING', 'It may be frozen.')
+    if mode == 'busy_then_saves' and time.time() - (first_stop := first_stop or time.time()) < 1.5:
+        raise Refused('GAME_NOT_RESPONDING', 'It is loading.')
+    if mode not in ('frozen', 'world_stuck'):
+        (folder / 'asked_to_stop').touch()
+        if mode in ('no_stop', 'no_stop_unannounced', 'unknown_no_stop'):
+            raise Refused('NOT_ON_THIS_VERSION', 'client.stop is missing.')
+        if mode == 'crash_on_stop':
+            crash()
+        threading.Timer(2 if mode in SAVES else 0.1, done.set).start()
+    return {}
+
+
+def mods() -> dict:
+    if mode == 'partly':
+        raise Refused('NOT_ON_THIS_VERSION', 'The bridge can only ask Fabric.')
+    return {'count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0']}
+
+
+def operate(op: str, args: dict) -> dict:
+    if world.frozen > time.time():
+        raise Refused('GAME_NOT_RESPONDING', 'It may be frozen.')
+    if op not in ('status', 'stop') and world.multiplayer is not False:
+        raise Refused('MULTIPLAYER_REFUSED', 'This is a server.')
+    if mode == 'crosstalk' and (folder.parent / 'clicked').exists():
+        world.screen = 'OptionsScreen'
+    if op == 'click_refused':
+        raise Refused('CLICK_REFUSED', 'The library refused it.')
+    if op == 'refuse':
+        raise Refused('NOT_IN_WORLD', 'Open a world first.')
+    return {'status': odd_status, 'stop': stop, 'mods': mods, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
+            'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'command': lambda: world.command(args),
+            'open_screen': lambda: world.open_screen(args)}[op]()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        global screen, first_stop
         ok = self.headers['Authorization'] == 'Bearer ' + session['token']
         op = self.path.removeprefix('/v1/')
         args = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or '{}')
-        reply = {'protocol': 1, 'ok': True, 'result': {}}
-        if mode == 'crosstalk' and (folder.parent / 'clicked').exists():
-            screen = 'OptionsScreen'
-        if op == 'status':
-            age = time.time() - started
-            state = 'starting' if age < 0.4 else 'in_world' if mode in ('world', 'world_stuck') else 'title'
-            reply['result'] = {'state': state, 'screen': screen, 'singleplayer': False}
-            if mode == 'crash_ready':
-                if age > 0.3:
-                    crash()
-                    os._exit(255)
-                reply['result']['state'] = 'starting'
-            if mode == 'noisy' and age > 1.5 and not (folder / 'noise').exists():
-                (folder / 'noise').touch()
-                print('[12:00:00] [Render thread/ERROR] (stand-in) no texture', flush=True)
-            if mode == 'partly':
-                reply['result']['not_available'] = [{'operation': 'screenshot', 'why': 'No name for it.'}]
-            if mode.startswith('unknown') and (mode != 'unknown_then_title' or age < 1.5):
-                reply['result'] |= {'state': 'unknown', 'screen': None, 'singleplayer': None}
-            if mode == 'singleplayer_unknown':
-                reply['result']['singleplayer'] = None
-            if mode in ('no_stop', 'unknown_no_stop'):
-                reply['result']['not_available'] = [{'operation': 'stop', 'why': 'client.stop is missing.'}]
-            if mode == 'status_fails' and age > 1:
-                reply = {'protocol': 1, 'ok': False, 'error': {'code': 'INTERNAL', 'message': 'A mod broke the screen.'}}
-            if mode == 'hung' and age > 2:
-                reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
-        elif op == 'click':
-            before = {'state': 'title', 'screen': screen, 'singleplayer': False}
-            if (args['x'], args['y']) == (326, 404) and mode != 'dead_mouse' or mode == 'jumpy':
-                screen = 'OptionsScreen'
-                if mode == 'crosstalk':
-                    (folder.parent / 'clicked').touch()
-            reply['result'] = {'before': before, 'after': before | {'state': 'menu', 'screen': screen}}
-            if mode == 'crash' and screen == 'OptionsScreen':
-                threading.Timer(0.1, os._exit, [1]).start()
-        elif op == 'window':
-            reply['result'] = {'width': 4, 'height': 2}
-        elif op == 'screenshot':
-            shown = screen == 'OptionsScreen' and mode != 'same_picture'
-            reply['result'] = picture(int(shown), 200 if shown else 100, 5 if mode == 'wrong_size' else 4)
-        elif op == 'stop' and mode == 'hung':
-            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It may be frozen.'}}
-        elif op == 'stop' and mode == 'busy_then_saves' and time.time() - (first_stop := first_stop or time.time()) < 1.5:
-            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'GAME_NOT_RESPONDING', 'message': 'It is loading.'}}
-        elif op == 'stop' and mode in ('no_stop', 'no_stop_unannounced', 'unknown_no_stop'):
-            (folder / 'asked_to_stop').touch()
-            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_ON_THIS_VERSION', 'message': 'client.stop is missing.'}}
-        elif op == 'stop' and mode not in ('frozen', 'world_stuck'):
-            (folder / 'asked_to_stop').touch()
-            if mode == 'crash_on_stop':
-                crash()
-            threading.Timer(2 if mode in SAVES else 0.1, done.set).start()
-        elif op in ('crash', 'crash_silently', 'close'):  # in the middle of a call
+        if op in ('crash', 'crash_silently', 'close'):  # in the middle of a call
             if op != 'close':
                 crash(op == 'crash')
             threading.Timer(0.5, os._exit, [0 if op == 'close' else 255]).start()
             self.connection.close()
             return
-        elif op == 'click_refused':
-            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'CLICK_REFUSED', 'message': 'The library refused it.'}}
-        elif op == 'garbage':
-            reply = {'protocol': 1, 'ok': False}
-        elif op == 'refuse':
-            reply = {'protocol': 1, 'ok': False, 'error': {'code': 'NOT_IN_WORLD', 'message': 'Open a world first.'}}
+        try:
+            reply = {'protocol': 1, 'ok': False} if op == 'garbage' else {'protocol': 1, 'ok': True, 'result': operate(op, args)}
+        except Refused as e:
+            reply = {'protocol': 1, 'ok': False, 'error': dict(zip(('code', 'message'), e.args))}
         data = json.dumps(reply).encode()
         self.send_response(200 if ok else 401)
         self.send_header('Content-Length', str(len(data)))

@@ -1,0 +1,100 @@
+"""Copies the author's template world into the run folder. Of all worlds there, only this copy is ever changed or deleted."""
+import os
+import shutil
+import stat
+import threading
+from pathlib import Path
+
+from .client import BridgeError
+
+WORLD = 'cake-minecraft-mcp'  # the folder in saves
+MARKER = 'cake-minecraft-mcp-copy.txt'
+MARKER_TEXT = 'cake-minecraft-mcp made this copy of a world and replaces it at its next start. Without this file it leaves the world alone.\n'
+LOCK = 'session.lock'
+
+
+def copy_world(template: Path | None, run_dir: Path, cancel: threading.Event | None = None) -> None:
+    target = run_dir / 'saves' / WORLD
+    _check_template(template, target)
+    if os.path.lexists(target):
+        _check_ours(target)
+        _check_closed(target, 'The copy of the template world is open in a game.')
+    elif os.path.lexists(target.parent):
+        _check_no_link(target.parent)
+
+    def copy_file(source: str, to: str) -> str:
+        if cancel and cancel.is_set():
+            raise BridgeError('START_CANCELLED', 'The start was cancelled while the world was copied.')
+        return shutil.copyfile(source, to)  # only what's in it: the game couldn't save to a read-only file
+
+    try:
+        if target.exists():
+            _delete(target)
+        target.mkdir(parents=True)
+        (target / MARKER).write_text(MARKER_TEXT, encoding='utf-8')  # first, so half a copy is ours as well
+        shutil.copytree(template, target, ignore=shutil.ignore_patterns(LOCK, MARKER), copy_function=copy_file, dirs_exist_ok=True)
+    except OSError as e:  # shutil.Error too
+        raise BridgeError('WORLD_NOT_COPIED', f'The template world could not be copied to {target}: {str(e)[:500]}') from None
+
+
+def _check_template(template: Path | None, target: Path) -> None:
+    if template is None:
+        why = 'has no entry `world`, a template world'
+    elif not (template / 'level.dat').is_file():
+        why = f'names a template world without a level.dat: {template}'
+    elif _same_or_inside(template, target) or _same_or_inside(target, template):
+        why = 'names the copy itself as template world'
+    else:
+        return _check_closed(template, 'The template world is open in a game, so a copy could be damaged.')
+    raise BridgeError('NO_WORLD_TEMPLATE', f'This profile {why}. Ask the author for one, or start without open_world.')
+
+
+def _same_or_inside(path: Path, folder: Path) -> bool:
+    path, folder = (Path(os.path.normcase(p.resolve())) for p in (path, folder))
+    return path.is_relative_to(folder)
+
+
+def _check_ours(target: Path) -> None:
+    _check_no_link(target.parent)
+    _check_no_link(target)
+    marker = target / MARKER
+    if not marker.is_file() or _is_link(marker):
+        raise BridgeError('WORLD_NOT_OURS', f'{target} has no file {MARKER}, so the bridge did not make this world and '
+                                            f'leaves it alone. Ask the author to move or rename it.')
+
+
+def _check_no_link(folder: Path) -> None:
+    if _is_link(folder):
+        raise BridgeError('WORLD_NOT_OURS', f'{folder} is a link to another folder, so the bridge leaves it alone.')
+
+
+def _is_link(path: Path) -> bool:
+    """Also a junction, which Windows makes for `mklink /J` and Python doesn't call a symlink."""
+    found = os.lstat(path)
+    return stat.S_ISLNK(found.st_mode) or bool(getattr(found, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _check_closed(world: Path, why: str) -> None:
+    """The game locks this file while a world is open, and Windows then refuses to read it."""
+    try:
+        (world / LOCK).read_bytes()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise BridgeError('WORLD_IN_USE', f'{why} Close it first: {world}') from None
+
+
+def _delete(folder: Path) -> None:
+    """A link goes, but nothing it leads to. The marker goes last, so that an interrupted deletion can be repeated."""
+    for path in sorted(folder.iterdir(), key=lambda p: p.name == MARKER):
+        if _is_link(path):
+            os.unlink(path)
+        elif path.is_dir():
+            _delete(path)
+        else:
+            try:
+                os.unlink(path)
+            except PermissionError:  # perhaps read-only
+                path.chmod(stat.S_IWRITE)
+                os.unlink(path)
+    folder.rmdir()
