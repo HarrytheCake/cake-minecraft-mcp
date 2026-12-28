@@ -307,11 +307,12 @@ def test_actions_wait_for_each_other_but_nothing_else_does(setup):
 
     async def work(client):
         await start(client)
-        order = []
+        took = {}
 
         async def run(name, tool, **args):
+            begin = time.monotonic()
             await ok(client, tool, **args)
-            order.append(name)
+            took[name] = time.monotonic() - begin
         async with anyio.create_task_group() as tg:
             tg.start_soon(lambda: run('command', 'mc_command', command='say hi', ticks=60))
             await anyio.sleep(0.5)
@@ -319,7 +320,8 @@ def test_actions_wait_for_each_other_but_nothing_else_does(setup):
             tg.start_soon(lambda: run('status', 'mc_status'))
             tg.start_soon(lambda: run('chat', 'mc_read_chat'))
             tg.start_soon(lambda: run('log', 'mc_wait_log', text='hi'))
-        assert set(order[:3]) == {'status', 'chat', 'log'} and order[3:] == ['command', 'screen']
+        assert took['command'] >= 3 and took['screen'] > 2  # it had to wait for its turn
+        assert max(took[name] for name in ('status', 'chat', 'log')) < 1.5
     setup.run(work)
 
 
