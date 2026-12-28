@@ -40,6 +40,8 @@ class BridgeServerTest {
 			m.put("state", "title");
 			m.put("screen", "TitleScreen");
 			m.put("singleplayer", false);
+			m.put("multiplayer", false);
+			m.put("tick", null);
 			m.put("not_available", Collections.emptyList());
 			return m;
 		});

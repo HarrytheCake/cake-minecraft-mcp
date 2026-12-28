@@ -5,6 +5,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,39 @@ public final class Game {
 		}
 	}
 
+	/** Like {@link #onMainThread}, but not in a multiplayer world: there, automated play can break the server's rules. */
+	public <T> T act(Callable<T> work) {
+		return onMainThread(() -> {
+			Boolean multiplayer = multiplayer();
+			if (multiplayer == null) {
+				throw new BridgeError("MULTIPLAYER_REFUSED", "The bridge can't tell whether this is a multiplayer world, so it does nothing here.");
+			}
+			if (multiplayer) throw new BridgeError("MULTIPLAYER_REFUSED", "The game is on a multiplayer server. The bridge only acts in singleplayer.");
+			return work.call();
+		});
+	}
+
+	/** Runs the work after everything the main thread already has to do. Doesn't wait, and is never cancelled. */
+	public void later(Runnable work) {
+		try {
+			run.invoke(client, work);
+		} catch (InvocationTargetException e) {
+			throw Names.unchecked(e.getCause());
+		} catch (IllegalAccessException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** The class of the game stored under the key. Loads it, but runs nothing of it. */
+	public Class<?> type(String key) {
+		String name = names.get(key);
+		try {
+			return Class.forName(name, false, client.getClass().getClassLoader());
+		} catch (ClassNotFoundException e) {
+			throw new BridgeError(Names.MISSING, "There is no " + name + " in this game.");
+		}
+	}
+
 	/** The check throws {@link Names#MISSING} if this version lacks a name the operation needs. Before the first request only. */
 	public void needs(String operation, Runnable check) {
 		needs.put(operation, check);
@@ -126,6 +160,25 @@ public final class Game {
 		});
 	}
 
+	/** False without a world. Null if the bridge can't tell. Main thread only. */
+	private Boolean multiplayer() {
+		try {
+			if (names.follow(client, "client.level") == null) return false;
+			return !(Boolean) names.follow(client, "client.singleplayer");
+		} catch (RuntimeException e) { // a missing name, or something a mod broke
+			return null;
+		}
+	}
+
+	private boolean isLoadingScreen(Object screen) {
+		if (screen == null || !names.has("client.loading_screens")) return false;
+		List<String> loading = Arrays.asList(names.get("client.loading_screens").split(","));
+		for (Class<?> c = screen.getClass(); c != null; c = c.getSuperclass()) {
+			if (loading.contains(c.getName())) return true;
+		}
+		return false;
+	}
+
 	/** Only on the main thread. A value whose name is missing is null, and the state "unknown" if it depends on that. */
 	public Map<String, Object> statusNow() {
 		boolean hasOverlay = names.has("client.overlay"); // older versions have none
@@ -140,6 +193,7 @@ public final class Game {
 		String state;
 		if (overlay != null) state = "starting";
 		else if (!knowsOverlay) state = "unknown";
+		else if (isLoadingScreen(screen)) state = "loading_world";
 		else if (level != null) state = "in_world";
 		else if ("TitleScreen".equals(screenName) || "GuiMainMenu".equals(screenName)) state = "title";
 		else if (!knowsLevel || !knowsScreen) state = "unknown";
@@ -149,11 +203,13 @@ public final class Game {
 		status.put("state", state);
 		status.put("screen", screenName);
 		status.put("singleplayer", fits("client.singleplayer") ? names.follow(client, "client.singleplayer") : null);
+		status.put("multiplayer", multiplayer());
+		status.put("tick", fits("client.tick") ? names.follow(client, "client.tick") : null);
 		return status;
 	}
 
 	/** Class.getSimpleName fails on some generated classes, and is empty for anonymous ones. */
-	private static String simpleName(Class<?> type) {
+	static String simpleName(Class<?> type) {
 		String name = type.getName();
 		name = name.substring(name.lastIndexOf('.') + 1);
 		String inner = name.substring(name.lastIndexOf('$') + 1);
@@ -162,19 +218,12 @@ public final class Game {
 
 	/** Doesn't wait, and is never cancelled: the caller already knows that the game stops, however busy it is now. */
 	public void stop() {
-		Runnable close = () -> {
+		later(() -> {
 			try {
 				names.follow(client, "client.stop");
 			} catch (Throwable t) { // some versions swallow it
 				Log.line("the game can't stop: " + t);
 			}
-		};
-		try {
-			run.invoke(client, close);
-		} catch (InvocationTargetException e) {
-			throw Names.unchecked(e.getCause());
-		} catch (IllegalAccessException e) {
-			throw new IllegalStateException(e);
-		}
+		});
 	}
 }
