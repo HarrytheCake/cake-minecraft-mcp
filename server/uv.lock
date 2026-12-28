@@ -30,7 +30,7 @@ wheels = [
 ]
 
 [[package]]
-name = "mc-dev-bridge"
+name = "cake-minecraft-mcp"
 version = "0.1.0"
 source = { editable = "." }
 

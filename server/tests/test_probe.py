@@ -3,16 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from mc_dev_bridge import probe
-from mc_dev_bridge.client import BridgeError
-from mc_dev_bridge.launcher import GameHandle
+from cake_minecraft_mcp import probe
+from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.launcher import GameHandle
 
 FAKE = Path(__file__).with_name('fake_game.py')
 
 
 def run(tmp_path, monkeypatch, capsys, mode, *extra, names=('fake',)):
     monkeypatch.setenv('FAKE_MODE', mode)
-    monkeypatch.setattr('mc_dev_bridge.slots.default_bases', lambda: (tmp_path / 'cake', tmp_path / 'skill'))
+    monkeypatch.setattr('cake_minecraft_mcp.slots.default_bases', lambda: (tmp_path / 'cake', tmp_path / 'skill'))
     (tmp_path / 'agent.jar').write_bytes(b'')
     profiles = []
     for name in names:
@@ -102,7 +102,7 @@ def test_a_click_that_reaches_the_other_game(tmp_path, monkeypatch, capsys):
 def test_the_second_game_fails_to_start(tmp_path, monkeypatch, capsys):
     """The first game must still be stopped."""
     free = iter([32 << 30, 2 << 30])
-    monkeypatch.setattr('mc_dev_bridge.launcher.free_memory', lambda: next(free))
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.free_memory', lambda: next(free))
     result, out = run(tmp_path, monkeypatch, capsys, '', '--checks', 'status', names=('left', 'right'))
     assert result == 1
     assert 'PASS left stop' in out and 'FAIL right start' in out and 'NOT_ENOUGH_MEMORY' in out

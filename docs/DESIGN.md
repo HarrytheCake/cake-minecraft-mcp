@@ -1,6 +1,6 @@
-# mc-dev-bridge: design
+# cake-minecraft-mcp: design
 
-Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. No code exists yet.
+Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. Step 1 is built: see [its results](results/step-1.md). The project was called mc-dev-bridge until then.
 
 Draft 1 was a Fabric 1.20.4 mod. The author asked for Minecraft 1.12 and newer, on any loader, so this draft changes how the bridge gets into the game.
 
@@ -170,7 +170,7 @@ Rules for all tools:
 
 ### Profiles
 
-A profile tells the server how to start one project. It's a TOML file in `~/.mc-dev-bridge/profiles/`, outside every repo because it contains local paths. The bridge repo ships only examples.
+A profile tells the server how to start one project. It's a TOML file in `~/.cake-minecraft-mcp/profiles/`, outside every repo because it contains local paths. The bridge repo ships only examples.
 
 ```toml
 name = "cakeprobe-1.20.4"
@@ -193,7 +193,7 @@ An agent can only start commands from a profile. It can't pass its own command.
 
 1. Create a private session folder with a random 256-bit token.
 2. Reserve one of the PC's client slots, two by default. Both existing slot systems (the Cake smoke runner and `mc-dev-client-test`) must see it, so the limit of two clients still holds.
-3. Prepare the run folder: skip the first-launch screens and turn off "pause on lost focus", as the Cake smoke runner already does in part. If a world was requested, copy the template to `saves/mc-dev-bridge`.
+3. Prepare the run folder: skip the first-launch screens and turn off "pause on lost focus", as the Cake smoke runner already does in part. If a world was requested, copy the template to `saves/cake-minecraft-mcp`.
 4. Run the profile's task with a small Gradle **init script**, a file given on the command line and not stored in the project. It adds the agent and the session folder's path to that one run task.
 5. The agent waits until Minecraft's main class is loaded, chooses a free port and writes `game.json` in the session folder: port, process ID, process start time, versions.
 6. The server connects, checks the protocol version, and waits for the title screen or the world.
@@ -263,7 +263,7 @@ agent/
   input/       lwjgl2, glfw, sdl
   game/        shared logic and variants
   names/       names files by version range
-server/        Python package mc_dev_bridge: MCP tools, profiles, launcher, log reader
+server/        Python package cake_minecraft_mcp: MCP tools, profiles, launcher, log reader
 protocol/      example requests and replies, tested by both sides
 testbeds/      smallest possible mod project per supported version and loader
 tools/         names check

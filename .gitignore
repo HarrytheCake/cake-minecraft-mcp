@@ -18,7 +18,7 @@ __pycache__/
 # local profiles and sessions hold paths and tokens
 profiles/*.toml
 !profiles/example.toml
-.mc-dev-bridge/
+.cake-minecraft-mcp/
 
 # editors
 .idea/

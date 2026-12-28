@@ -15,7 +15,7 @@
 ## Global constraints
 
 - One agent jar for every version and loader. Its classes are Java 8 bytecode (class file version 52).
-- The agent has no runtime dependencies except ASM, relocated to `io.github.harrythecake.mcdevbridge.shadow.asm`.
+- The agent has no runtime dependencies except ASM, relocated to `io.github.harrythecake.cakeminecraftmcp.shadow.asm`.
 - The server listens on `127.0.0.1` only. Every request needs the token.
 - The token is 32 random bytes as 64 lowercase hex characters. It never appears on a command line, in a log or in an error message.
 - Protocol version is `1`.
@@ -24,7 +24,7 @@
 - At most two games at once in this step.
 - No built jars, Minecraft files or mappings in the repo. No local paths, user names or e-mail addresses in committed files.
 - Stage files by path, never `git add -A`. Commit locally only; never push.
-- Java package: `io.github.harrythecake.mcdevbridge`. Python package: `mc_dev_bridge`.
+- Java package: `io.github.harrythecake.cakeminecraftmcp`. Python package: `cake_minecraft_mcp`.
 
 ## Facts already checked (2026-12-28)
 
@@ -51,7 +51,7 @@ The 1.12.2 names in Task 3 are **not** checked yet. Task 7 does that.
 ```
 settings.gradle, build.gradle, gradle.properties, gradlew*   root build with one module: agent
 agent/build.gradle
-agent/src/main/java/io/github/harrythecake/mcdevbridge/
+agent/src/main/java/io/github/harrythecake/cakeminecraftmcp/
   Agent.java              premain; waits for the game; writes game.json
   core/Json.java          small JSON reader and writer
   core/Session.java       reads session.json, writes game.json
@@ -66,7 +66,7 @@ agent/src/main/java/io/github/harrythecake/mcdevbridge/
 agent/src/main/resources/names/<mc>-<set>.properties
 protocol/*.json           shared example requests and replies
 server/pyproject.toml
-server/src/mc_dev_bridge/
+server/src/cake_minecraft_mcp/
   session.py  profile.py  slots.py  process.py  runfolder.py  launcher.py  client.py  probe.py  bridge.init.gradle
 server/tests/
 testbeds/fabric-26.4.1/  testbeds/forge-1.12.2/
@@ -89,9 +89,9 @@ docs/results/step-1.md
   - `static Session Session.read(Path folder) throws IOException`, with fields `folder`, `gameId`, `token`, `mcVersion`, `names`
   - `void Session.writeGame(Map<String,Object> game) throws IOException`
   - `BridgeError(String code, String message) extends RuntimeException`, with `code()`
-  - Gradle task `:agent:shadowJar`, output `agent/build/libs/mc-dev-bridge-agent.jar`
+  - Gradle task `:agent:shadowJar`, output `agent/build/libs/cake-minecraft-mcp-agent.jar`
 
-- [ ] **Step 1: Set up the build.** Java toolchain 21, `options.release = 8`, Shadow `com.gradleup.shadow` 9.6.1, ASM `org.ow2.asm:asm:9.11.1` relocated as in the constraints. Manifest: `Premain-Class: io.github.harrythecake.mcdevbridge.Agent`, `Can-Retransform-Classes: true`.
+- [ ] **Step 1: Set up the build.** Java toolchain 21, `options.release = 8`, Shadow `com.gradleup.shadow` 9.6.1, ASM `org.ow2.asm:asm:9.11.1` relocated as in the constraints. Manifest: `Premain-Class: io.github.harrythecake.cakeminecraftmcp.Agent`, `Can-Retransform-Classes: true`.
 
 - [ ] **Step 2: Write the failing tests**
 
@@ -251,7 +251,7 @@ State rules, first match wins: overlay present → `starting`; level present →
   - One `GameTest` per state rule above, with the fake client.
   - `onMainThread` against a blocked fake main thread, limit set to 200 ms by a package-private constructor → `GAME_NOT_RESPONDING`.
   - `AgentTest` starts a second JVM with the agent jar and the fake game, then: `game.json` appears within 10 s; `status` answers; after `stop` the JVM ends with 0.
-  - The same with a missing session folder: the game runs normally, no `game.json`, and exactly one line on standard error that starts with `[mc-dev-bridge]`.
+  - The same with a missing session folder: the game runs normally, no `game.json`, and exactly one line on standard error that starts with `[cake-minecraft-mcp]`.
 
 - [ ] **Step 2: Run them** → fail.
 - [ ] **Step 3: Implement.** `premain` must return at once and never throw. A daemon thread checks every 250 ms: find the class named `client.class` with `Instrumentation.getAllLoadedClasses()`, and take the one whose `client.instance` isn't null. Never load that class yourself, because that would break mixins. For `client.run`, choose the overload that takes a `Runnable`. PID and start time come from `RuntimeMXBean` (`getName()` before `@`, `getStartTime()`), since Java 8 has no `ProcessHandle`.
@@ -263,7 +263,7 @@ State rules, first match wins: overlay present → `starting`; level present →
 ### Task 5: Python launcher
 
 **Files:**
-- Create: `server/pyproject.toml` and all files in `server/src/mc_dev_bridge/` except `probe.py`
+- Create: `server/pyproject.toml` and all files in `server/src/cake_minecraft_mcp/` except `probe.py`
 - Test: `server/tests/test_*.py`, `server/tests/fake_game.py` (a small web server that speaks the protocol and writes `game.json`)
 
 **Interfaces:**
@@ -283,8 +283,8 @@ State rules, first match wins: overlay present → `starting`; level present →
 // Adds the bridge agent to one run task. Values come from environment variables, so no path is ever split.
 gradle.allprojects { p ->
   p.tasks.withType(JavaExec).configureEach { t ->
-    if (t.path == System.getenv('MC_DEV_BRIDGE_TASK')) {
-      t.jvmArgs("-javaagent:${System.getenv('MC_DEV_BRIDGE_AGENT')}=${System.getenv('MC_DEV_BRIDGE_SESSION')}".toString())
+    if (t.path == System.getenv('CAKE_MINECRAFT_MCP_TASK')) {
+      t.jvmArgs("-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString())
     }
   }
 }
@@ -309,7 +309,7 @@ gradle.allprojects { p ->
 - [ ] **Step 3: Run them.** `cd server && uv run --extra test pytest -q` → fail.
 - [ ] **Step 4: Implement.**
   - Session folder: `<home>/sessions/<game_id>/`, where `game_id` is `<profile name>-<n>` with the first free `n`.
-  - Command: `gradle + ["-I", <init script>, task]`, run in `project`, with `JAVA_HOME = gradle_java` and the three `MC_DEV_BRIDGE_*` variables. Output goes to `gradle.log` in the session folder.
+  - Command: `gradle + ["-I", <init script>, task]`, run in `project`, with `JAVA_HOME = gradle_java` and the three `CAKE_MINECRAFT_MCP_*` variables. Output goes to `gradle.log` in the session folder.
   - `process_started_ms` uses `GetProcessTimes` through `ctypes`. A difference of up to 5000 ms from `started_ms` counts as the same process.
   - `stop()`: operation `stop`, wait 20 s, then end that one process.
   - Never remove a slot this launcher didn't create.
@@ -321,11 +321,11 @@ gradle.allprojects { p ->
 ### Task 6: First contact with 1.20.4 and 26.4.1
 
 **Files:**
-- Create: `server/src/mc_dev_bridge/probe.py`, `testbeds/fabric-26.4.1/` (`build.gradle`, `settings.gradle`, `gradle.properties`, wrapper, a `fabric.mod.json` with id `bridge_testbed`, no code), `profiles/example.toml`
+- Create: `server/src/cake_minecraft_mcp/probe.py`, `testbeds/fabric-26.4.1/` (`build.gradle`, `settings.gradle`, `gradle.properties`, wrapper, a `fabric.mod.json` with id `bridge_testbed`, no code), `profiles/example.toml`
 
 **Interfaces:**
 - Consumes: `Launcher`, `Profile`
-- Produces: `python -m mc_dev_bridge.probe <profile> [<profile>] --checks status[,click,screenshot] [--out FOLDER]`; prints one `PASS` or `FAIL` line per check and game; exits 0 only if all pass
+- Produces: `python -m cake_minecraft_mcp.probe <profile> [<profile>] --checks status[,click,screenshot] [--out FOLDER]`; prints one `PASS` or `FAIL` line per check and game; exits 0 only if all pass
 
 - [ ] **Step 1: Write `probe.py`** with the check `status`: reach `title` within `start_timeout_s`, answer `status` 20 times, slowest answer under 1 s, then `stop()` returns True.
 - [ ] **Step 2: Run it on 1.20.4.** Use the unchanged CakeProbe project: task `:1.20.4:fabric:runClient`, `gradle = ["gradlew.bat", "-Pcake.versions=1.20.4", "--console=plain"]`, `run_dir = "1.20.4/fabric/run"`, `names = "mojang"`, JDK 25 for Gradle. The profile goes in the local profiles folder, not in the repo. Note `git status` of that project before and after.
@@ -376,14 +376,14 @@ How each library works:
 | LWJGL 2 | `Mouse.next()` first takes from the bridge's queue, fills the `event*` fields and `x`, `y`, and returns true. Y counts from the bottom | `setGrabbed(true)` becomes `setGrabbed(false)` |
 | SDL | `SDL_PushEvent`: motion, button down, button up, with the window's ID | `SDL_SetWindowRelativeMouseMode(w, true)` becomes `false`; `SDL_WarpMouseInWindow` does nothing |
 
-**Class loaders:** a changed library class can't see the agent's classes on every loader. It may use JDK types only. `Hooks` therefore puts a `java.util.function.Function<Object[], Object>` into `System.getProperties()` under the key `mcdevbridge.hook`, and the changed code fetches it there. If it's missing, the library behaves as normal.
+**Class loaders:** a changed library class can't see the agent's classes on every loader. It may use JDK types only. `Hooks` therefore puts a `java.util.function.Function<Object[], Object>` into `System.getProperties()` under the key `cakeminecraftmcp.hook`, and the changed code fetches it there. If it's missing, the library behaves as normal.
 
 - [ ] **Step 1: Write the failing tests** for each fake library
   - A registered GLFW callback receives position, press and release, in that order, with the right numbers.
   - LWJGL 2: after `click(10, 20, 0)` in a window 480 high, `next()` returns true with `event_x == 10`, `event_y == 459`, `eventButton == 0`, `eventState == true`; then once more with `eventState == false`; then the real queue follows.
   - Mouse capture calls arrive changed as in the table; other `glfwSetInputMode` calls arrive unchanged.
   - Without the property, every method behaves as the original.
-  - A transformer error leaves the class unchanged and prints one `[mc-dev-bridge]` line.
+  - A transformer error leaves the class unchanged and prints one `[cake-minecraft-mcp]` line.
 - [ ] **Step 2: Run them** → fail. **Step 3: Implement.** Register the transformer in `premain`, before the game loads its libraries. SDL is reached by reflection, so the agent needs no LWJGL at build time. **Step 4: Run them** → pass on every JDK.
 - [ ] **Step 5: Add the check `click` to the probe.** The run folder sets GUI scale 2, so window pixel = GUI coordinate × 2.
   - A click at GUI (1, 1) leaves the screen unchanged.

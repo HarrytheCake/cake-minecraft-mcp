@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from mc_dev_bridge.client import BridgeError
-from mc_dev_bridge.launcher import Launcher
-from mc_dev_bridge.profile import Profile
+from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.launcher import Launcher
+from cake_minecraft_mcp.profile import Profile
 
 REPO = Path(__file__).parents[2]
-AGENT = REPO / 'agent/build/libs/mc-dev-bridge-agent.jar'
+AGENT = REPO / 'agent/build/libs/cake-minecraft-mcp-agent.jar'
 CLASSES = REPO / 'agent/build/classes/java/test'
 pytestmark = [pytest.mark.xdist_group('gradle'),  # one after the other, in one Gradle daemon
               pytest.mark.skipif(not (AGENT.is_file() and CLASSES.is_dir() and 'JAVA_HOME' in os.environ),

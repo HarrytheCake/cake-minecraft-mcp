@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from mc_dev_bridge.client import BridgeError
-from mc_dev_bridge.launcher import Launcher
-from mc_dev_bridge.process import end_process, process_started_ms
-from mc_dev_bridge.profile import Profile
+from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.launcher import Launcher
+from cake_minecraft_mcp.process import end_process, process_started_ms
+from cake_minecraft_mcp.profile import Profile
 
 FAKE = Path(__file__).with_name('fake_game.py')
 
@@ -74,7 +74,7 @@ def test_unusual_project_paths(setup, folder):
     assert seen['args'][1:3] == ['-Pa=b', '-I'] and seen['args'][-1] == ':x:runClient'
     assert Path(seen['args'][3]).name == 'bridge.init.gradle' and Path(seen['args'][3]).is_file()
     assert seen['env']['JAVA_HOME'] == str(profile.gradle_java)
-    assert seen['env']['MC_DEV_BRIDGE_TASK'] == ':x:runClient'
+    assert seen['env']['CAKE_MINECRAFT_MCP_TASK'] == ':x:runClient'
     assert game.stop() is True
 
 
@@ -169,16 +169,16 @@ def test_slots_name_their_owner(setup):
 
 def test_too_little_memory(setup, monkeypatch):
     launcher, profile = setup()
-    monkeypatch.setattr('mc_dev_bridge.launcher.free_memory', lambda: (6 << 30) - 1)
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.free_memory', lambda: (6 << 30) - 1)
     error = code(lambda: launcher.start(profile))
     assert error.code == 'NOT_ENOUGH_MEMORY' and '6 GB' in str(error)
     assert slots(setup.root) == [] and not profile.run_dir.exists()
-    monkeypatch.setattr('mc_dev_bridge.launcher.free_memory', lambda: 6 << 30)
+    monkeypatch.setattr('cake_minecraft_mcp.launcher.free_memory', lambda: 6 << 30)
     assert launcher.start(profile).stop() is True
 
 
 def test_free_memory_is_plausible():
-    from mc_dev_bridge.process import free_memory
+    from cake_minecraft_mcp.process import free_memory
     assert 100 << 20 < free_memory() < 4 << 40
 
 
@@ -202,9 +202,9 @@ def test_the_agents_own_error_ends_the_start(setup):
 SERVER = """
 import sys, time
 from pathlib import Path
-import mc_dev_bridge.launcher
+import cake_minecraft_mcp.launcher
 from test_launcher import *
-mc_dev_bridge.launcher.free_memory = lambda: 32 << 30
+cake_minecraft_mcp.launcher.free_memory = lambda: 32 << 30
 root, project = map(Path, sys.argv[1:])
 Launcher(root / 'agent.jar', root / 'home', slot_bases=(root / 'cake', root / 'skill')).start(Profile(
     name='fake', project=project, gradle=['gradlew.bat'], task=':runClient', mc_version='1.20.4', loader='fabric',

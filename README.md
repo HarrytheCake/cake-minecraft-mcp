@@ -1,4 +1,4 @@
-# mc-dev-bridge
+# cake-minecraft-mcp
 
 Lets a coding agent start, look at, click in and stop a Minecraft **dev client** while you work on a mod.
 
@@ -26,7 +26,7 @@ You need Windows, JDK 21 to build, [uv](https://docs.astral.sh/uv/) and a mod pr
 
 ```
 gradlew :agent:shadowJar
-uv run --project server python -m mc_dev_bridge.probe path/to/profile.toml --checks status,click,screenshot
+uv run --project server python -m cake_minecraft_mcp.probe path/to/profile.toml --checks status,click,screenshot
 ```
 
 Copy [profiles/example.toml](profiles/example.toml) for the profile. Give two profiles to test two games at once.

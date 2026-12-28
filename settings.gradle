@@ -5,5 +5,5 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'mc-dev-bridge'
+rootProject.name = 'cake-minecraft-mcp'
 include 'agent'

@@ -1,0 +1,10 @@
+// Adds the bridge agent to one run task. Values come from environment variables, so no path is ever split.
+gradle.allprojects { p ->
+	p.tasks.configureEach { t ->
+		if (t.path != System.getenv('CAKE_MINECRAFT_MCP_TASK')) return
+		if (!(t instanceof JavaExec)) {
+			throw new GradleException("The bridge can't start ${t.path}: it isn't a JavaExec task. Use the task that starts the client.")
+		}
+		t.jvmArgs("-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString())
+	}
+}

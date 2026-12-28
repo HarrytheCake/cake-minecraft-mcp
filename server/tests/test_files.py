@@ -1,8 +1,8 @@
 import pytest
 
-from mc_dev_bridge.client import BridgeError
-from mc_dev_bridge.profile import Profile
-from mc_dev_bridge.runfolder import prepare_run_folder
+from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.profile import Profile
+from cake_minecraft_mcp.runfolder import prepare_run_folder
 
 OURS = {'guiScale:2', 'pauseOnLostFocus:false', 'onboardAccessibility:false', 'tutorialStep:none', 'joinedFirstServer:true'}
 

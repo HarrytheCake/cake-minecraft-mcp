@@ -25,12 +25,12 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('shadowJar') {
-	archiveFileName = 'mc-dev-bridge-agent.jar'
-	relocate 'org.objectweb.asm', 'io.github.harrythecake.mcdevbridge.shadow.asm'
+	archiveFileName = 'cake-minecraft-mcp-agent.jar'
+	relocate 'org.objectweb.asm', 'io.github.harrythecake.cakeminecraftmcp.shadow.asm'
 	exclude 'META-INF/versions/**', 'META-INF/maven/**', 'module-info.class'
 	manifest {
 		attributes(
-			'Premain-Class': 'io.github.harrythecake.mcdevbridge.Agent',
+			'Premain-Class': 'io.github.harrythecake.cakeminecraftmcp.Agent',
 			'Can-Retransform-Classes': 'true',
 			'Implementation-Version': project.version
 		)

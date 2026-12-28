@@ -1,4 +1,4 @@
-# Copy to ~/.mc-dev-bridge/profiles/<name>.toml and change it. Profiles hold local paths, so don't commit yours.
+# Copy to ~/.cake-minecraft-mcp/profiles/<name>.toml and change it. Profiles hold local paths, so don't commit yours.
 project = "C:/path/to/my-mod"            # the folder with gradlew.bat
 gradle = ["gradlew.bat", "--console=plain"]
 task = ":runClient"                      # full task path; a module's task looks like ":fabric:runClient"

@@ -9,10 +9,10 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from mc_dev_bridge.process import process_started_ms
+from cake_minecraft_mcp.process import process_started_ms
 
 mode = os.environ.get('FAKE_MODE', '')
-folder = Path(os.environ['MC_DEV_BRIDGE_SESSION'])
+folder = Path(os.environ['CAKE_MINECRAFT_MCP_SESSION'])
 (folder / 'seen.json').write_text(json.dumps({'args': sys.argv, 'env': dict(os.environ), 'cwd': os.getcwd()}))
 if mode == 'build_failed':
     print('error: cannot find symbol\n\nBUILD FAILED in 1s', flush=True)
