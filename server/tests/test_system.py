@@ -35,7 +35,8 @@ from pathlib import Path
 folder, stubborn = Path(sys.argv[1]), sys.argv[2] == 'stubborn'
 if stubborn:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-daemon = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], creationflags=subprocess.DETACHED_PROCESS)
+# not the venv's python.exe: that starts the real one, for which Windows would open a terminal window
+daemon = subprocess.Popen([sys._base_executable, '-c', 'import time; time.sleep(60)'], creationflags=subprocess.DETACHED_PROCESS)
 (folder / 'pids').write_text(f'{__import__("os").getpid()} {daemon.pid}')
 (folder / 'ready').touch()
 try:
