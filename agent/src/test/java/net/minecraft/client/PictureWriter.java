@@ -1,5 +1,6 @@
 package net.minecraft.client;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -9,7 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import javax.imageio.ImageIO;
 
-/** Writes a 40×30 picture in two halves, as slowly as a test wants. */
+/** Writes a 40×30 picture, black on the left and white on the right, in two halves, as slowly as a test wants. */
 public class PictureWriter {
 	public static final List<String> CALLS = new ArrayList<>();
 	/** Before each half; below 0 the picture never appears. */
@@ -25,7 +26,9 @@ public class PictureWriter {
 		if (delayMs < 0) return;
 		try {
 			ByteArrayOutputStream png = new ByteArrayOutputStream();
-			ImageIO.write(new java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png);
+			BufferedImage picture = new BufferedImage(40, 30, BufferedImage.TYPE_INT_ARGB); // the game's have an alpha channel too
+			for (int i = 0; i < 40 * 30; i++) picture.setRGB(i % 40, i / 40, i % 40 < 20 ? 0xFF000000 : 0xFFFFFFFF);
+			ImageIO.write(picture, "png", png);
 			byte[] bytes = png.toByteArray();
 			Thread.sleep(delayMs);
 			file.getParentFile().mkdirs();

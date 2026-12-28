@@ -221,7 +221,7 @@ public final class Game {
 		status.put("screen", screenName);
 		status.put("singleplayer", fits("client.singleplayer") ? names.follow(client, "client.singleplayer") : null);
 		status.put("multiplayer", multiplayer());
-		status.put("tick", fits("client.tick") ? names.follow(client, "client.tick") : null);
+		status.put("tick", fits("client.tick") ? ScreenReader.orElse(null, () -> names.follow(client, "client.tick")) : null);
 		return status;
 	}
 

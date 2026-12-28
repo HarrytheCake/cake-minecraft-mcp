@@ -125,7 +125,7 @@ public final class Agent {
 		game.needs("screenshot", screenshots::check);
 		operations.put("screenshot", args -> {
 			game.require("screenshot");
-			return screenshots.take();
+			return screenshots.take(args);
 		});
 		return operations;
 	}

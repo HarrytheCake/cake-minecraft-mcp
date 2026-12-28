@@ -97,6 +97,7 @@ class AgentTest {
 		Map<?, ?> picture = (Map<?, ?>) call(port, "screenshot").get("result");
 		assertTrue(Files.isRegularFile(dir.resolve("screenshots").resolve("bridge-a-1-1.png")), picture.toString());
 		assertEquals(40.0, picture.get("width"));
+		assertTrue(call(port, "screenshot", "{\"max_size\":20}").toString().contains("bridge-a-1-2-small.png"));
 		for (String wrong : new String[] {"{}", "{\"x\":\"a\",\"y\":1}", "{\"x\":-1,\"y\":1}", "{\"x\":1,\"y\":480}", "{\"x\":1,\"y\":1,\"button\":3}"}) {
 			assertEquals("BAD_REQUEST", ((Map<?, ?>) call(port, "click", wrong).get("error")).get("code"), wrong);
 		}

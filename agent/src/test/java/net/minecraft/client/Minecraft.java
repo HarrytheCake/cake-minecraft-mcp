@@ -19,6 +19,8 @@ public class Minecraft implements Executor {
 
 	public Screen screen;
 	public ClientLevel level;
+	/** 1.12.2 */
+	public Object world;
 	public LocalPlayer player;
 	public final Options options = new Options();
 	private final Window window = new Window();
@@ -135,6 +137,11 @@ public class Minecraft implements Executor {
 	}
 
 	public boolean hasSingleplayerServer() {
+		return singleplayer;
+	}
+
+	/** 1.12.2 */
+	public boolean isIntegratedServerRunning() {
 		return singleplayer;
 	}
 
