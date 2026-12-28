@@ -163,3 +163,18 @@ def test_slots_name_their_owner(setup):
     launcher.start(profile)
     assert (setup.root / 'cake/slot0/pid').read_text() == str(os.getpid())
     assert (setup.root / 'skill/slot-1/owner.txt').read_text().split() == ['runner', str(os.getpid())]
+
+
+def test_too_little_memory(setup, monkeypatch):
+    launcher, profile = setup()
+    monkeypatch.setattr('mc_dev_bridge.launcher.free_memory', lambda: (6 << 30) - 1)
+    error = code(lambda: launcher.start(profile))
+    assert error.code == 'NOT_ENOUGH_MEMORY' and '6 GB' in str(error)
+    assert slots(setup.root) == [] and not profile.run_dir.exists()
+    monkeypatch.setattr('mc_dev_bridge.launcher.free_memory', lambda: 6 << 30)
+    assert launcher.start(profile).stop() is True
+
+
+def test_free_memory_is_plausible():
+    from mc_dev_bridge.process import free_memory
+    assert 100 << 20 < free_memory() < 4 << 40

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import client
 from .client import BridgeError
-from .process import end_own_tree, end_process, is_same_process, process_started_ms
+from .process import end_own_tree, end_process, free_memory, is_same_process, process_started_ms
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_game
@@ -15,6 +15,7 @@ from .slots import Slots
 
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
+MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
 
 
 class GameHandle:
@@ -115,6 +116,10 @@ class Launcher:
         """Starts the game and returns once it shows a screen."""
         if not self.agent_jar.is_file():
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
+        free = free_memory()
+        if free < MIN_FREE_GB << 30:
+            raise BridgeError('NOT_ENOUGH_MEMORY', f'Only {free / (1 << 30):.1f} GB of memory is free; '
+                                                   f'a game needs {MIN_FREE_GB} GB. Close something first.')
         lock = self._lock_run_folder(profile.run_dir)
         try:
             slots = Slots.reserve(self._slot_bases)

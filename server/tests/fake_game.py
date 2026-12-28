@@ -39,6 +39,8 @@ class Handler(BaseHTTPRequestHandler):
         op = self.path.removeprefix('/v1/')
         args = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or '{}')
         reply = {'protocol': 1, 'ok': True, 'result': {}}
+        if mode == 'crosstalk' and (folder.parent / 'clicked').exists():
+            screen = 'OptionsScreen'
         if op == 'status':
             state = 'starting' if time.time() - started < 0.4 else 'title'
             reply['result'] = {'state': state, 'screen': screen, 'singleplayer': False}
@@ -46,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
             before = {'state': 'title', 'screen': screen, 'singleplayer': False}
             if (args['x'], args['y']) == (326, 404) and mode != 'dead_mouse' or mode == 'jumpy':
                 screen = 'OptionsScreen'
+                if mode == 'crosstalk':
+                    (folder.parent / 'clicked').touch()
             reply['result'] = {'before': before, 'after': before | {'state': 'menu', 'screen': screen}}
         elif op == 'window':
             reply['result'] = {'width': 4, 'height': 2}

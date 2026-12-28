@@ -1,9 +1,12 @@
-"""Proves the bridge on real games: python -m mc_dev_bridge.probe <profile.toml> --checks status"""
+"""Proves the bridge on one or two real games: python -m mc_dev_bridge.probe <profile.toml> [<profile.toml>] --checks status"""
 import argparse
 import shutil
 import sys
+import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .client import BridgeError
@@ -18,7 +21,18 @@ class CheckFailed(Exception):
     pass
 
 
-def check_status(game: GameHandle, profile: Profile, out: Path | None) -> str:
+@dataclass
+class Run:
+    """What the checks of all games share."""
+    out: Path | None
+    games: list[GameHandle] = field(default_factory=list)
+    click: threading.Lock = field(default_factory=threading.Lock)  # one game clicks at a time, the others must not react
+
+    def screens_of_others(self, game: GameHandle) -> dict[str, str]:
+        return {g.game_id: g.status().get('screen') for g in self.games if g is not game}
+
+
+def check_status(game: GameHandle, profile: Profile, run: Run) -> str:
     slowest = 0.0
     for _ in range(20):
         start = time.monotonic()
@@ -32,15 +46,22 @@ def check_status(game: GameHandle, profile: Profile, out: Path | None) -> str:
     return f'title screen; slowest of 20 answers {slowest * 1000:.0f} ms'
 
 
-def check_click(game: GameHandle, profile: Profile, out: Path | None) -> str:
-    corner = game.call('click', x=GUI_SCALE, y=GUI_SCALE)
-    if corner['after']['screen'] != corner['before']['screen']:
-        raise CheckFailed(f'a click in the corner changed the screen: {corner}')
-    x, y = (GUI_SCALE * v for v in profile.probe_click)
-    button = game.call('click', x=x, y=y)
-    if button['after']['screen'] != profile.probe_screen:
-        raise CheckFailed(f'expected {profile.probe_screen} after a click at {x}, {y}, got {button}')
-    return f'{button["before"]["screen"]} -> {button["after"]["screen"]}'
+def check_click(game: GameHandle, profile: Profile, run: Run) -> str:
+    with run.click:
+        others = run.screens_of_others(game)
+        corner = game.call('click', x=GUI_SCALE, y=GUI_SCALE)
+        if corner['after']['screen'] != corner['before']['screen']:
+            raise CheckFailed(f'a click in the corner changed the screen: {corner}')
+        x, y = (GUI_SCALE * v for v in profile.probe_click)
+        button = game.call('click', x=x, y=y)
+        if button['after']['screen'] != profile.probe_screen:
+            raise CheckFailed(f'expected {profile.probe_screen} after a click at {x}, {y}, got {button}')
+        time.sleep(0.2)  # a click that went astray needs a moment to show
+        for game_id, screen in run.screens_of_others(game).items():
+            if screen != others[game_id]:
+                raise CheckFailed(f'the click changed the screen of {game_id}: {others[game_id]} -> {screen}')
+    alone = f'; {", ".join(others)} not affected' if others else ''
+    return f'{button["before"]["screen"]} -> {button["after"]["screen"]}{alone}'
 
 
 def pixels(png: Path) -> bytes:
@@ -65,11 +86,11 @@ def take_picture(game: GameHandle, out: Path | None, name: str) -> bytes:
     return pixels(Path(picture['path']))
 
 
-def check_screenshot(game: GameHandle, profile: Profile, out: Path | None) -> str:
+def check_screenshot(game: GameHandle, profile: Profile, run: Run) -> str:
     """One picture of the title screen and one after a click, so this includes the check click."""
-    before = take_picture(game, out, '1-before')
-    clicked = check_click(game, profile, out)
-    if take_picture(game, out, '2-after') == before:
+    before = take_picture(game, run.out, '1-before')
+    clicked = check_click(game, profile, run)
+    if take_picture(game, run.out, '2-after') == before:
         raise CheckFailed('both pictures are the same')
     return f'two different pictures; {clicked}'
 
@@ -77,39 +98,50 @@ def check_screenshot(game: GameHandle, profile: Profile, out: Path | None) -> st
 CHECKS = {'status': check_status, 'click': check_click, 'screenshot': check_screenshot}
 
 
-def probe(launcher: Launcher, profile: Profile, checks: list[str], out: Path | None = None) -> bool:
+def probe(launcher: Launcher, profiles: list[Profile], checks: list[str], out: Path | None = None) -> bool:
     passed = True
 
-    def report(ok: bool, check: str, detail: str) -> None:
+    def report(ok: bool, profile: Profile, check: str, detail: str) -> None:
         nonlocal passed
         passed &= ok
         print(f'{"PASS" if ok else "FAIL"} {profile.name} {check}: {detail}', flush=True)
 
-    start = time.monotonic()
-    try:
-        game = launcher.start(profile)
-    except BridgeError as e:
-        report(False, 'start', str(e))
-        return False
-    report(True, 'start', f'{time.monotonic() - start:.0f} s, {game.game_id}, process {game.pid}')
-    try:
+    def run_checks(profile: Profile, game: GameHandle) -> None:
         for name in checks:
             try:
-                detail = CHECKS[name](game, profile, out)
-                if name == 'screenshot' and 'click' not in checks:
-                    report(True, 'click', 'part of screenshot')
-                report(True, name, detail)
+                detail = CHECKS[name](game, profile, run)
+                if name == 'screenshot':
+                    report(True, profile, 'click', 'part of screenshot')
+                report(True, profile, name, detail)
             except (BridgeError, CheckFailed) as e:
-                report(False, name, str(e))
+                report(False, profile, name, str(e))
+
+    run = Run(out)
+    pairs: list[tuple[Profile, GameHandle]] = []
+    try:
+        for profile in profiles:  # one after the other, so that the second sees how much memory is left
+            start = time.monotonic()
+            try:
+                game = launcher.start(profile)
+            except BridgeError as e:
+                report(False, profile, 'start', str(e))
+                break
+            pairs.append((profile, game))
+            run.games.append(game)
+            report(True, profile, 'start', f'{time.monotonic() - start:.0f} s, {game.game_id}, process {game.pid}')
+        else:
+            with ThreadPoolExecutor() as pool:
+                list(pool.map(run_checks, *zip(*pairs)))
     finally:
-        by_itself = game.stop()
-        report(by_itself, 'stop', 'closed by itself' if by_itself else 'had to be ended')
+        for profile, game in pairs:
+            by_itself = game.stop()
+            report(by_itself, profile, 'stop', 'closed by itself' if by_itself else 'had to be ended')
     return passed
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('profile', type=Path)
+    parser.add_argument('profiles', type=Path, nargs='+', metavar='profile', help='one or two')
     parser.add_argument('--checks', default='status', help='comma-separated: ' + ', '.join(CHECKS))
     parser.add_argument('--out', type=Path, help='folder for copies of the pictures')
     parser.add_argument('--agent', type=Path, default=Path('agent/build/libs/mc-dev-bridge-agent.jar'))
@@ -119,13 +151,15 @@ def main(argv: list[str] | None = None) -> int:
     checks = args.checks.split(',')
     if unknown := set(checks) - set(CHECKS):
         parser.error(f'unknown check {sorted(unknown)[0]}')
+    if len(args.profiles) > 2:
+        parser.error('at most two games')
     if 'screenshot' in checks:  # it contains the click check, which needs the title screen
         checks = [c for c in checks if c != 'click']
     launcher = Launcher(args.agent, args.home, stop_limit_s=args.stop_limit)
     try:
-        return 0 if probe(launcher, Profile.load(args.profile), checks, args.out) else 1
+        return 0 if probe(launcher, [Profile.load(p) for p in args.profiles], checks, args.out) else 1
     except BridgeError as e:
-        print(f'FAIL {args.profile.stem}: {e}')
+        print(f'FAIL {e}')
         return 1
 
 

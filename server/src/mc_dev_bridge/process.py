@@ -63,3 +63,16 @@ def end_own_tree(child: subprocess.Popen) -> None:
     if child.poll() is None:
         subprocess.run(['taskkill', '/T', '/F', '/PID', str(child.pid)], capture_output=True)
         child.wait(timeout=10)
+
+
+class _MemoryStatus(ctypes.Structure):
+    _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [
+        (name, ctypes.c_uint64) for name in ('total', 'free', 'total_page', 'free_page', 'total_virtual', 'free_virtual', 'extended')]
+
+
+def free_memory() -> int:
+    """Bytes of physical memory that programs can still get."""
+    status = _MemoryStatus(length=ctypes.sizeof(_MemoryStatus))
+    if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise ctypes.WinError()
+    return status.free
