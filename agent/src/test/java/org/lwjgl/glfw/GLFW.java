@@ -82,8 +82,11 @@ public class GLFW {
 		return null;
 	}
 
+	/** The key that is held down on the real keyboard. */
+	public static int pressed = 32;
+
 	public static int glfwGetKey(long window, int key) {
-		return 1;
+		return key == pressed ? 1 : 0;
 	}
 
 	public static int glfwGetMouseButton(long window, int button) {

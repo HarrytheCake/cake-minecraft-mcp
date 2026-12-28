@@ -43,6 +43,8 @@ public final class Hooks implements Function<Object[], Object> {
 	/** Where the bridge clicked last, in window units. */
 	private double pointerX;
 	private double pointerY;
+	/** GLFW's bits of the modifier keys the bridge holds down now. Main thread only. */
+	private int held;
 
 	final boolean quietStart;
 	final boolean ignoreInput;
@@ -70,6 +72,16 @@ public final class Hooks implements Function<Object[], Object> {
 	void pointAt(double x, double y) {
 		pointerX = x;
 		pointerY = y;
+	}
+
+	/** The game sees these keys as pressed until the next call, whatever the real ones do. */
+	void hold(int modifiers) {
+		held = modifiers;
+	}
+
+	/** Left and right, by GLFW's key codes. */
+	private boolean holds(int key) {
+		return (held & Clicker.SHIFT) != 0 && (key == 340 || key == 344) || (held & Clicker.CTRL) != 0 && (key == 341 || key == 345);
 	}
 
 	void addClick(int button, int x, int y) {
@@ -124,6 +136,9 @@ public final class Hooks implements Function<Object[], Object> {
 				case "setForegroundWindow":
 				case "grabFocus":
 					return wasActive ? null : Boolean.TRUE;
+				case "glfwGetKey":
+					if (held != 0 && holds((Integer) call[2])) return 1;
+					return ignoreInput ? Integer.valueOf(0) : null;
 				// ignore the real input
 				case "nglfwSetCursorPosCallback":
 				case "nglfwSetMouseButtonCallback":
@@ -135,7 +150,6 @@ public final class Hooks implements Function<Object[], Object> {
 				case "nglfwSetPreeditCandidateCallback":
 					Long previous = withheld.put(call[0] + " " + call[1], (Long) call[2]);
 					return previous == null ? Long.valueOf(0) : previous;
-				case "glfwGetKey":
 				case "glfwGetMouseButton":
 					return 0;
 				case "glfwGetCursorPos":
