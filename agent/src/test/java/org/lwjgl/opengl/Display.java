@@ -16,6 +16,10 @@ public class Display {
 		IMPLEMENTATION.appActivate();
 	}
 
+	public static void setResizable(boolean resizable) {
+		IMPLEMENTATION.setResizable(resizable);
+	}
+
 	public static boolean isActive() {
 		return IMPLEMENTATION.isActive();
 	}

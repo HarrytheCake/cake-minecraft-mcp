@@ -305,6 +305,18 @@ class InputTransformerTest {
 		assertEquals("[create 1 2, show 5 4, foreground 5, focus]", lwjgl2.get(DISPLAY, "CALLS").toString());
 	}
 
+	/** The game calls it right after it made the window, and Windows then activates that. */
+	@Test
+	void lwjgl2DoesNotActivateAWindowWhenItsFrameChanges() throws Exception {
+		lwjgl2.call(DISPLAY, "setResizable", true);
+		assertEquals("[position 5 854 " + 0x24 + "]", lwjgl2.get(DISPLAY, "CALLS").toString());
+
+		options(true, false);
+		Library quiet = new Library("org.lwjgl.input.", "org.lwjgl.opengl.");
+		quiet.call(DISPLAY, "setResizable", true);
+		assertEquals("[position 5 854 " + 0x34 + "]", quiet.get(DISPLAY, "CALLS").toString()); // 0x10: don't activate
+	}
+
 	/** Full screen needs a new window. If the author is playing, it has to be in front like the old one. */
 	@Test
 	void aNewLwjgl2WindowIsAsActiveAsTheOneBefore() throws Exception {

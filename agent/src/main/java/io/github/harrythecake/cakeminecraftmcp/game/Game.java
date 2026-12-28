@@ -1,6 +1,7 @@
 package io.github.harrythecake.cakeminecraftmcp.game;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
+import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -159,10 +160,21 @@ public final class Game {
 		return inner.isEmpty() || Character.isDigit(inner.charAt(0)) ? name : inner;
 	}
 
+	/** Doesn't wait, and is never cancelled: the caller already knows that the game stops, however busy it is now. */
 	public void stop() {
-		onMainThread(() -> {
-			names.follow(client, "client.stop");
-			return null;
-		});
+		Runnable close = () -> {
+			try {
+				names.follow(client, "client.stop");
+			} catch (Throwable t) { // some versions swallow it
+				Log.line("the game can't stop: " + t);
+			}
+		};
+		try {
+			run.invoke(client, close);
+		} catch (InvocationTargetException e) {
+			throw Names.unchecked(e.getCause());
+		} catch (IllegalAccessException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }

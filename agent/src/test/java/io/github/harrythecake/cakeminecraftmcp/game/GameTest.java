@@ -154,6 +154,32 @@ class GameTest {
 		assertEquals(false, ran[0]); // the caller was told it failed, so it must not happen later
 	}
 
+	/** The caller was told that the game stops, so a main thread that is busy for a while must not lose it. */
+	@Test
+	void aBusyGameStillStops() throws Exception {
+		CountDownLatch thaw = new CountDownLatch(1);
+		client.execute(() -> {
+			try {
+				thaw.await();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		});
+		Thread caller = new Thread(() -> {
+			try {
+				game.stop();
+			} catch (BridgeError e) {
+				// the limit of 200 ms
+			}
+		});
+		caller.start();
+		caller.join();
+		Thread.sleep(300);
+		thaw.countDown();
+		main.join(5000);
+		assertFalse(main.isAlive());
+	}
+
 	@Test
 	void errorsComeBack() {
 		assertEquals("X", assertThrows(BridgeError.class, () -> game.onMainThread(() -> {

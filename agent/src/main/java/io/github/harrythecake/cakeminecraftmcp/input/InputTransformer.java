@@ -47,7 +47,7 @@ public final class InputTransformer implements ClassFileTransformer {
 		if (hooks.quietStart) {
 			change(GLFW, "nglfwCreateWindow(IIJJJ)"); // both variants of glfwCreateWindow end here
 			change(SDL_VIDEO, "nSDL_CreateWindow(JIIJ)", "SDL_CreateWindowWithProperties(I)");
-			change(WINDOWS_DISPLAY, CREATE_WINDOW, "destroyWindow()");
+			change(WINDOWS_DISPLAY, CREATE_WINDOW, "destroyWindow()", "setResizable(Z)");
 		}
 		if (hooks.ignoreInput) {
 			// glfwSet…Callback ends here with the callback's address, and turns the address of the previous one back into an object
@@ -115,6 +115,10 @@ public final class InputTransformer implements ClassFileTransformer {
 				missing.addAll(TO_FRONT);
 				return new QuietCalls(out);
 			}
+			if (name.equals("setResizable")) {
+				missing.add("setWindowPos");
+				return new QuietPosition(out);
+			}
 			return new Head(out, owner, access, name, descriptor, frames);
 		}
 
@@ -128,6 +132,25 @@ public final class InputTransformer implements ClassFileTransformer {
 			public void visitMethodInsn(int opcode, String type, String name, String descriptor, boolean isInterface) {
 				boolean change = type.equals(owner) && missing.remove(name);
 				super.visitMethodInsn(opcode, type, change ? added(opcode, name, descriptor) : name, descriptor, isInterface);
+			}
+		}
+
+		/** Changing the frame of a window activates it, unless the flags, the last argument, say otherwise. */
+		private final class QuietPosition extends MethodVisitor {
+			private static final long SWP_NOACTIVATE = 0x10;
+
+			QuietPosition(MethodVisitor out) {
+				super(ASM, out);
+			}
+
+			@Override
+			public void visitMethodInsn(int opcode, String type, String name, String descriptor, boolean isInterface) {
+				if (type.equals(owner) && name.equals("setWindowPos") && descriptor.contains("J)")) {
+					missing.remove(name);
+					super.visitLdcInsn(SWP_NOACTIVATE);
+					super.visitInsn(Opcodes.LOR);
+				}
+				super.visitMethodInsn(opcode, type, name, descriptor, isInterface);
 			}
 		}
 

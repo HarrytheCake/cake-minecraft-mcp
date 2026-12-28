@@ -2,7 +2,7 @@ package org.lwjgl.opengl;
 
 import java.awt.Canvas;
 
-/** Stand-in with the members of LWJGL 2.9.4. The three at the end are native there. */
+/** Stand-in with the members of LWJGL 2.9.4. showWindow, setForegroundWindow and setWindowPos are native there. */
 final class WindowsDisplay {
 	private boolean isFocused;
 
@@ -18,6 +18,11 @@ final class WindowsDisplay {
 	public void destroyWindow() {
 		Display.CALLS.add("destroy");
 		isFocused = false;
+	}
+
+	/** 0x24: no change of Z order, new frame. Without 0x10 Windows activates the window. */
+	public void setResizable(boolean resizable) {
+		setWindowPos(5L, 0L, 1, 2, 854, 480, 0x24L);
 	}
 
 	public boolean isActive() {
@@ -41,5 +46,10 @@ final class WindowsDisplay {
 
 	private static void setForegroundWindow(long window) {
 		Display.CALLS.add("foreground " + window);
+	}
+
+	private static boolean setWindowPos(long window, long after, int x, int y, int width, int height, long flags) {
+		Display.CALLS.add("position " + window + " " + width + " " + flags);
+		return true;
 	}
 }
