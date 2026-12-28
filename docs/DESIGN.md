@@ -185,6 +185,8 @@ run_dir = "1.20.4/fabric/run"
 world = "<optional template world for this version>"
 allowed_jvm_args = ["-Dcakeprobe."]
 start_timeout_s = 900
+quiet_start = true     # new windows open behind the author's and don't take the focus
+ignore_input = false   # true: only the bridge's clicks count, not the real mouse and keyboard
 ```
 
 An agent can only start commands from a profile. It can't pass its own command.
@@ -204,9 +206,9 @@ The token stays out of the command line, where other programs could read it. Onl
 
 ### Stopping
 
-1. Ask the game to save and quit, and wait up to 20 seconds.
+1. Ask the game to save and quit, for up to 20 seconds, or 60 if a world may be open. A game that doesn't answer may have one open. Once the game has accepted, it gets the same time again to close. If this version has no name for closing, the game keeps running and the author is asked to close it.
 2. If it's still running, end that one process, but only if its ID **and** start time match `game.json`.
-3. Wait for the Gradle run to end, release the slot, and keep the logs and screenshots.
+3. Wait for the Gradle run to end, or end only our own Gradle client, first gently. Then release the slot, and keep the logs and screenshots.
 
 The same steps run when the MCP session ends. If the server itself is killed, the next `mc_start` reports the leftover game and asks for a decision; it doesn't end the game by itself.
 
@@ -321,7 +323,7 @@ Each step ends with something that can be checked.
 
 | Risk | What we do |
 |---|---|
-| Java's module system blocks access to Minecraft on Forge and NeoForge from 1.17 | A Java agent may open modules itself. Tested when 1.20.1 and 1.21.1 are added; tried earlier if step 1 leaves time |
+| Java's module system blocks access to Minecraft on Forge and NeoForge from 1.17 | It doesn't on Forge 1.20.1 and NeoForge 1.21.1 ([step 2](results/step-2.md)). A mod or library with its own `module-info` could still block private members; not tested |
 | 1.12.2 build tools are old and need a full JDK 8 | Install a JDK 8 for that test project, after asking the author. This PC has only the Java 8 runtime |
 | SDL and Vulkan are new and still changing | Use the game's own functions where possible; 26.4.1 is in step 1 |
 | A name exists but does something different in another version | That's why a names check alone only gives "unverified" |
