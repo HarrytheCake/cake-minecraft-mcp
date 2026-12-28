@@ -7,6 +7,7 @@ import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -25,6 +26,7 @@ public final class Hooks implements Function<Object[], Object> {
 	private static final int GLFW_CURSOR_NORMAL = 0x34001;
 	private static final int GLFW_CURSOR_DISABLED = 0x34003;
 	private static final int SW_SHOWNOACTIVATE = 4;
+	private static final ByteBuffer NO_KEYS = ByteBuffer.allocateDirect(512); // SDL_SCANCODE_COUNT
 
 	/** The last callback the game gave GLFW, by method name: {method name, window, callback}. */
 	final Map<String, Object[]> callbacks = new ConcurrentHashMap<>();
@@ -36,10 +38,11 @@ public final class Hooks implements Function<Object[], Object> {
 	private boolean wasActive;
 	/** While the real input is ignored: method and window → address of the callback GLFW doesn't get. */
 	private final Map<String, Long> withheld = new ConcurrentHashMap<>();
+	/** Methods whose failure is in the log. */
+	private final Set<String> failed = ConcurrentHashMap.newKeySet();
 	/** Where the bridge clicked last, in window units. */
 	private double pointerX;
 	private double pointerY;
-	private static final ByteBuffer NO_KEYS = ByteBuffer.allocateDirect(512); // SDL_SCANCODE_COUNT
 
 	final boolean quietStart;
 	final boolean ignoreInput;
@@ -128,6 +131,8 @@ public final class Hooks implements Function<Object[], Object> {
 				case "nglfwSetKeyCallback":
 				case "nglfwSetCharCallback":
 				case "nglfwSetCharModsCallback":
+				case "nglfwSetPreeditCallback":
+				case "nglfwSetPreeditCandidateCallback":
 					Long previous = withheld.put(call[0] + " " + call[1], (Long) call[2]);
 					return previous == null ? Long.valueOf(0) : previous;
 				case "glfwGetKey":
@@ -166,7 +171,7 @@ public final class Hooks implements Function<Object[], Object> {
 					return null;
 			}
 		} catch (RuntimeException | LinkageError e) { // never break the game's input
-			Log.line("input: " + e);
+			if (failed.add((String) call[0])) Log.line("input: " + call[0] + ": " + e); // once: some run many times a second
 			return call[0].equals("glfwSetInputMode") || call[0].equals("showWindow") ? call[call.length - 1] : null;
 		}
 	}

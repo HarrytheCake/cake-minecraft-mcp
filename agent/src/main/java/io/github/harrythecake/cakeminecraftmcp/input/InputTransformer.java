@@ -51,7 +51,7 @@ public final class InputTransformer implements ClassFileTransformer {
 		}
 		if (hooks.ignoreInput) {
 			// glfwSet…Callback ends here with the callback's address, and turns the address of the previous one back into an object
-			for (String kind : new String[] {"CursorPos", "MouseButton", "Scroll", "Key", "Char", "CharMods"}) {
+			for (String kind : new String[] {"CursorPos", "MouseButton", "Scroll", "Key", "Char", "CharMods", "Preedit", "PreeditCandidate"}) {
 				change(GLFW, "nglfwSet" + kind + "Callback(JJ)");
 			}
 			change(GLFW, "glfwGetKey(JI)", "glfwGetMouseButton(JI)", "glfwGetCursorPos(J[D[D)",
@@ -81,6 +81,7 @@ public final class InputTransformer implements ClassFileTransformer {
 			ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
 			Set<String> missing = new HashSet<>(methods);
 			reader.accept(new Changer(writer, name, missing), 0);
+			missing.removeIf(method -> method.contains("Preedit")); // half-typed text of an input method; only since LWJGL 3.4
 			if (!missing.isEmpty()) Log.line("input: " + name + " has no " + missing);
 			return writer.toByteArray();
 		} catch (Throwable t) { // Java would swallow it without a word
