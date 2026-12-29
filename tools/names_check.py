@@ -26,6 +26,7 @@ MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 FORGE = 'https://maven.minecraftforge.net/de/oceanlabs/mcp/'
 CACHE = Path.home() / '.cake-minecraft-mcp' / 'names-check'
 NAMES = Path(__file__).resolve().parent.parent / 'agent/src/main/resources/names'
+RELEASES = NAMES.parent / 'releases.properties'  # release without a file of its own -> the one the agent uses there
 
 PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int', 'J': 'long', 'S': 'short', 'Z': 'boolean', 'V': 'void'}
 
@@ -333,13 +334,22 @@ def game_of(version: dict) -> dict[str, Class]:
     return game
 
 
+def wrong_in_list(release: str, fits: list[str], listed: dict[str, str]) -> str | None:
+    """What releases.properties has to change for this release. `fits`: the files that fit it fully, the best one first."""
+    if release in fits:
+        return None
+    if release in listed:
+        return None if listed[release] in fits else f"releases.properties says {listed[release]}, which doesn't fit"
+    return f'fits the file of {fits[0]}, but releases.properties has no line for it' if fits else None
+
+
 def main(wanted: list[str]) -> int:
     files = {tuple(f.stem.split('-', 1)): read_names(f) for f in NAMES.glob('*.properties')}
     versions = releases(json.loads(download(MANIFEST))['versions'])
     unknown = set(wanted) - {v['id'] for v in versions}
     if unknown:
         sys.exit(f'no such release from 1.12 on: {", ".join(sorted(unknown))}')
-    broken = 0
+    broken, listed = 0, read_names(RELEASES)
     for version in versions:
         id = version['id']
         if wanted and id not in wanted:
@@ -349,6 +359,9 @@ def main(wanted: list[str]) -> int:
             continue
         game = game_of(version)
         fitting = sorted(((len(check(names, game)), id != of, -len(names), of) for (of, kind), names in files.items() if kind == names_of(id)))
+        if wrong := wrong_in_list(id, [of for count, _, _, of in fitting if not count], listed):
+            print(f'{id:9} {wrong}')
+            broken += 1
         for count, other, size, of in fitting if wanted else [f for f in fitting if not f[1]] or fitting[:1]:
             missing = check(files[of, names_of(id)], game)
             broken += bool(missing) and not other

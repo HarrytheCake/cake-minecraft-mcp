@@ -185,6 +185,16 @@ class NamesTest {
 	}
 
 	@Test
+	void aReleaseCloseToOneOfOursUsesItsFile() {
+		assertEquals(Names.load("1.20.1", "mojang").get("list.left"), Names.load("1.20.2", "mojang").get("list.left"));
+		assertFalse(Names.load("1.20.3", "mojang").has("list.left"));
+		assertTrue(Names.load("1.12", "mcp").has("client.open_world"));
+		BridgeError missing = assertThrows(BridgeError.class, () -> Names.load("1.20.2", "mojang").get("no.such"));
+		assertTrue(missing.getMessage().contains("1.20.2"), missing.getMessage());
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> Names.load("1.12", "mojang")));
+	}
+
+	@Test
 	void someNamesAreOptional() {
 		assertTrue(old.has("client.overlay"));
 		assertFalse(Names.load("1.12.2", "mcp").has("client.overlay"));

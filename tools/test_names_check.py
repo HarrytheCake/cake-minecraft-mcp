@@ -155,6 +155,21 @@ def test_every_key_of_every_file_is_known():
         nc.check(nc.read_names(file), {})
 
 
+def test_the_list_of_releases_must_match_what_fits():
+    listed = {'1.20.2': '1.20.1', '1.20.6': '1.21.1'}
+    assert nc.wrong_in_list('1.20.2', ['1.20.1'], listed) is None
+    assert nc.wrong_in_list('1.20.1', ['1.20.1', '1.20.4'], listed) is None  # has a file of its own
+    assert nc.wrong_in_list('1.21', ['1.21.1', '1.20.4'], listed) == 'fits the file of 1.21.1, but releases.properties has no line for it'
+    assert nc.wrong_in_list('1.20.6', [], listed) == "releases.properties says 1.21.1, which doesn't fit"
+    assert nc.wrong_in_list('1.16.5', [], listed) is None
+
+
+def test_every_listed_release_has_a_file():
+    listed = nc.read_names(nc.RELEASES)
+    assert listed['1.12'] == '1.12.2' and listed['26.2'] == '26.4.1'
+    assert {(NAMES / f'{of}-{nc.names_of(release)}.properties').is_file() for release, of in listed.items()} == {True}
+
+
 def test_which_releases():
     versions = [{'id': i, 'type': t} for i, t in (('26.4.1', 'release'), ('26w10a', 'snapshot'), ('1.21.11', 'release'), ('1.14.4', 'release'), ('1.14.3', 'release'),
                                                    ('1.12.1', 'release'), ('1.12', 'release'), ('1.11.2', 'release'))]

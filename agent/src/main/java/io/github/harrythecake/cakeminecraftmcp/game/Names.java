@@ -16,7 +16,10 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The Minecraft names the bridge uses on one version, from names/&lt;version&gt;-&lt;set&gt;.properties. */
+/**
+ * The Minecraft names the bridge uses on one version, from names/&lt;version&gt;-&lt;set&gt;.properties. A release without a file
+ * of its own uses the one that releases.properties names for it.
+ */
 public final class Names {
 	public static final String MISSING = "NOT_ON_THIS_VERSION";
 
@@ -37,17 +40,25 @@ public final class Names {
 	}
 
 	public static Names load(String mcVersion, String set) {
-		String file = mcVersion + "-" + set;
-		BridgeError missing = new BridgeError(MISSING, "There is no names file for Minecraft " + mcVersion + " with " + set
-				+ " names.");
-		if (!file.matches("[0-9A-Za-z._-]+")) throw missing;
-		try (InputStream in = Names.class.getResourceAsStream("/names/" + file + ".properties")) {
-			if (in == null) throw missing;
-			Properties names = new Properties();
-			names.load(new InputStreamReader(in, StandardCharsets.UTF_8));
-			return new Names(mcVersion, names);
+		Properties names = null;
+		if ((mcVersion + set).matches("[0-9A-Za-z._-]+")) {
+			String of = read("/releases.properties").getProperty(mcVersion, mcVersion).trim();
+			names = read("/names/" + of + "-" + set + ".properties");
+		}
+		if (names == null) {
+			throw new BridgeError(MISSING, "There is no names file for Minecraft " + mcVersion + " with " + set + " names.");
+		}
+		return new Names(mcVersion, names);
+	}
+
+	private static Properties read(String resource) {
+		try (InputStream in = Names.class.getResourceAsStream(resource)) {
+			if (in == null) return null;
+			Properties read = new Properties();
+			read.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+			return read;
 		} catch (IOException e) {
-			throw missing;
+			return null;
 		}
 	}
 
