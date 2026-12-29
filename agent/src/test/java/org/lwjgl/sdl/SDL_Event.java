@@ -11,6 +11,9 @@ public class SDL_Event {
 	int which;
 	private final SDL_MouseMotionEvent motion = new SDL_MouseMotionEvent(this);
 	private final SDL_MouseButtonEvent button = new SDL_MouseButtonEvent(this);
+	private final SDL_MouseWheelEvent wheel = new SDL_MouseWheelEvent(this);
+	private final SDL_KeyboardEvent key = new SDL_KeyboardEvent(this);
+	private final SDL_TextInputEvent text = new SDL_TextInputEvent(this);
 
 	public static SDL_Event calloc() {
 		open++;
@@ -39,12 +42,30 @@ public class SDL_Event {
 		return button;
 	}
 
+	public SDL_MouseWheelEvent wheel() {
+		return wheel;
+	}
+
+	public SDL_KeyboardEvent key() {
+		return key;
+	}
+
+	public SDL_TextInputEvent text() {
+		return text;
+	}
+
 	public void free() {
 		open--;
 	}
 
 	@Override
 	public String toString() {
-		return type == 1024 ? motion.text : button.text;
+		switch (type) {
+			case 768: case 769: return key.text;
+			case 771: return text.text;
+			case 1024: return motion.text;
+			case 1027: return wheel.text;
+			default: return button.text;
+		}
 	}
 }

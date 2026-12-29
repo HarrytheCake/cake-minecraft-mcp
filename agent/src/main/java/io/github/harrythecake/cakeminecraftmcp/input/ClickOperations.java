@@ -4,7 +4,6 @@ import io.github.harrythecake.cakeminecraftmcp.core.Args;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
-import io.github.harrythecake.cakeminecraftmcp.game.Names;
 import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -47,19 +46,11 @@ public final class ClickOperations {
 		operations.put("click", this::click);
 		operations.put("scroll", this::scroll);
 		operations.put("type", this::type);
-		game.needs("type", () -> {
-			checkLibrary();
-			screens.checkFocus();
-		});
-		game.needs("scroll", this::checkLibrary);
+		game.needs("type", screens::checkFocus);
 		game.needs("click", () -> {
 			game.names().check(game.client().getClass(), "client.gui_width");
 			game.names().check(game.client().getClass(), "client.gui_height");
 		});
-	}
-
-	private void checkLibrary() {
-		if (!game.names().has("input.glfw")) throw new BridgeError(Names.MISSING, "The bridge can type and scroll only from Minecraft 1.13 to 26.2.");
 	}
 
 	private Map<String, Object> window() {
@@ -90,7 +81,6 @@ public final class ClickOperations {
 		if (!(Math.abs(amount) <= MAX_SCROLL) || amount == 0 || amount % 1 != 0) {
 			throw Args.bad("amount must be a whole number between -" + MAX_SCROLL + " and " + MAX_SCROLL + ", but not 0.");
 		}
-		game.require("scroll");
 		place.await();
 		Map<String, Object> result = send("scroll", 0, () -> {
 			double[] at = place.find();
@@ -209,11 +199,13 @@ public final class ClickOperations {
 			game.refuseWhileLoading();
 			Runnable input = preparation.get();
 			Map<String, Object> before = game.statusNow();
+			boolean readLater = false;
 			try {
 				input.run();
+				readLater = modifiers != 0 && clicker.pending();
 			} finally {
-				// the game puts what its callbacks do behind this task, and looks at the keys only then
-				if (modifiers != 0) game.later(clicker::release);
+				// GLFW: the game puts what its callbacks do behind this task, and looks at the keys only then. The others read later.
+				if (modifiers != 0 && !readLater) game.later(clicker::release);
 				screens.changed();
 			}
 			return before;
@@ -221,6 +213,7 @@ public final class ClickOperations {
 		// 1.12 reads the mouse 20 times a second, SDL once a frame: wait for that, then one more turn
 		long end = System.nanoTime() + readLimitMs * 1_000_000;
 		boolean settled = false;
+		boolean released = modifiers == 0;
 		try {
 			while (game.onMainThread(clicker::pending)) {
 				if (System.nanoTime() > end) {
@@ -231,11 +224,12 @@ public final class ClickOperations {
 				Thread.sleep(10);
 			}
 			settled = true;
-			if (modifiers != 0) { // a game that left its world has forgotten the release above
+			if (!released) { // also needed for GLFW: a game that left its world has forgotten the release above
 				game.onMainThread(() -> {
 					clicker.release();
 					return null;
 				});
+				released = true;
 			}
 			result.put("after", game.onMainThread(game::statusNow));
 		} catch (BridgeError e) {
@@ -244,6 +238,7 @@ public final class ClickOperations {
 			throw new BridgeError(e.code(), "The " + what + (clicker.cancel() ? " was withdrawn. " : " was sent. After that: ") + e.getMessage());
 		} finally {
 			if (!settled) clicker.cancel(); // input reported as failed must not happen later
+			if (!released) game.later(clicker::release);
 		}
 		return result;
 	}

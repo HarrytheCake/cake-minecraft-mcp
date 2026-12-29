@@ -29,11 +29,6 @@ final class GlfwClicker extends Clicker {
 	}
 
 	@Override
-	public void click(double x, double y, int button) {
-		click(x, y, button, 0);
-	}
-
-	@Override
 	public void click(double x, double y, int button, int modifiers) {
 		Object[] move = callback("glfwSetCursorPosCallback");
 		Object[] press = callback("glfwSetMouseButtonCallback");

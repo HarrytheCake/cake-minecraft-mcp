@@ -3,6 +3,7 @@ package io.github.harrythecake.cakeminecraftmcp.input;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.game.Names;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 /** Clicks, scrolls and types in the game's own window through its input library, without touching the real mouse. Main thread only. */
@@ -35,6 +36,12 @@ public abstract class Clicker {
 				return used == null ? find(hooks) : used;
 			}
 
+			/** For input: the one with a window, because it remembers what it sent. */
+			private Clicker ready() {
+				if (used == null) windowSize();
+				return used;
+			}
+
 			@Override
 			public int[] windowSize() {
 				Clicker now = now();
@@ -44,28 +51,23 @@ public abstract class Clicker {
 			}
 
 			@Override
-			public void click(double x, double y, int button) {
-				now().click(x, y, button);
-			}
-
-			@Override
 			public void click(double x, double y, int button, int modifiers) {
-				now().click(x, y, button, modifiers);
+				ready().click(x, y, button, modifiers);
 			}
 
 			@Override
 			public void scroll(double x, double y, double amount) {
-				now().scroll(x, y, amount);
+				ready().scroll(x, y, amount);
 			}
 
 			@Override
 			public void type(String text) {
-				now().type(text);
+				ready().type(text);
 			}
 
 			@Override
 			public void key(int key, int modifiers) {
-				now().key(key, modifiers);
+				ready().key(key, modifiers);
 			}
 
 			@Override
@@ -89,35 +91,24 @@ public abstract class Clicker {
 	public abstract int[] windowSize();
 
 	/** Presses and releases a button: 0 left, 1 right, 2 middle. The position counts from the top left. */
-	public abstract void click(double x, double y, int button);
+	public void click(double x, double y, int button) {
+		click(x, y, button, 0);
+	}
 
 	/** The same with modifier keys held down until {@link #release}: {@link #SHIFT} and {@link #CTRL} added up. */
-	public void click(double x, double y, int button, int modifiers) {
-		if (modifiers != 0) throw new BridgeError(Names.MISSING, "Clicks with Shift or Ctrl work only from Minecraft 1.13 to 26.2.");
-		click(x, y, button);
-	}
+	public abstract void click(double x, double y, int button, int modifiers);
 
 	/** Turns the wheel over a point by whole notches; more than 0 is up. */
-	public void scroll(double x, double y, double amount) {
-		throw notYet("scroll");
-	}
+	public abstract void scroll(double x, double y, double amount);
 
 	/** Types the text into whatever has the focus. */
-	public void type(String text) {
-		throw notYet("type");
-	}
+	public abstract void type(String text);
 
 	/** Presses and releases a key, by GLFW's code. The modifier keys stay down until {@link #release}. */
-	public void key(int key, int modifiers) {
-		throw notYet("press keys");
-	}
-
-	private static BridgeError notYet(String what) {
-		return new BridgeError(Names.MISSING, "The bridge can " + what + " only from Minecraft 1.13 to 26.2.");
-	}
+	public abstract void key(int key, int modifiers);
 
 	/** Lets go of the modifier keys. Main thread, once the game has read the click. */
-	public void release() {}
+	public abstract void release();
 
 	/** True while the game hasn't read the last click yet. */
 	public boolean pending() {
@@ -146,7 +137,9 @@ public abstract class Clicker {
 		if (arg instanceof String) return CharSequence.class; // LWJGL takes text that way
 		if (arg instanceof IntBuffer) return IntBuffer.class;
 		if (arg instanceof Long) return long.class;
+		if (arg instanceof ByteBuffer) return ByteBuffer.class;
 		if (arg instanceof Integer) return int.class;
+		if (arg instanceof Short) return short.class;
 		if (arg instanceof Byte) return byte.class;
 		if (arg instanceof Float) return float.class;
 		if (arg instanceof Double) return double.class;

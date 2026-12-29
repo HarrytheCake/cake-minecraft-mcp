@@ -252,18 +252,43 @@ class ClickOperationsTest {
 	}
 
 	@Test
-	void theStatusSaysWhereTypingAndScrollingAreMissing() {
-		for (String[] one : new String[][] {{"26.4.1", "mojang"}, {"1.12.2", "mcp"}}) {
-			client.level = null;
-			add(new Game(Names.load(one[0], one[1]), client));
-			String missing = game.status().get("not_available").toString();
-			assertTrue(missing.contains("operation=scroll") && missing.contains("operation=type"), missing);
-			assertEquals("NOT_ON_THIS_VERSION", codeOf("scroll", "amount", 1.0));
-			assertEquals("NOT_ON_THIS_VERSION", codeOf("type", "key", "enter"));
-		}
-		add(new Game(Names.load("1.21.1", "mojang"), client));
-		assertFalse(game.status().get("not_available").toString().contains("operation=scroll"));
+	void theStatusSaysWhereTypingIsMissing() throws Exception {
+		add(new Game(Names.load("26.4.1", "mojang"), client));
+		assertEquals("[]", game.status().get("not_available").toString());
+		add(new Game(Names.load("few", "mojang"), client));
+		String missing = game.status().get("not_available").toString();
+		assertTrue(missing.contains("operation=type") && !missing.contains("operation=scroll"), missing);
+		assertEquals("NOT_ON_THIS_VERSION", codeOf("type", "key", "enter"));
+		run("scroll", "amount", 1.0);
 	}
+
+	/** SDL and LWJGL 2 hand the click over later, and the game looks at the keys only then. */
+	@Test
+	void modifierKeysStayDownUntilTheGameHasReadTheClick() throws Exception {
+		clicker.read = false;
+		Thread reader = new Thread(() -> {
+			try {
+				Thread.sleep(50);
+				client.execute(() -> {
+					heldWhenRead = clicker.held;
+					clicker.read = true;
+				});
+			} catch (InterruptedException e) {
+				// test is over
+			}
+		});
+		reader.start();
+		run("click", "x", 1.0, "y", 1.0, "shift", true);
+		assertEquals(Clicker.SHIFT, heldWhenRead);
+		assertEquals(0, clicker.held);
+
+		clicker.read = false;
+		assertEquals("CLICK_NOT_READ", codeOf("click", "x", 1.0, "y", 1.0, "shift", true));
+		game.onMainThread(() -> null);
+		assertEquals(0, clicker.held);
+	}
+
+	volatile int heldWhenRead;
 
 	/** A connection can't be taken back, and only the author may use one. */
 	@Test

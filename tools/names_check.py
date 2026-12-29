@@ -33,7 +33,7 @@ PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int',
 CLASSES = {'client.class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class', 'hit.entity_class', 'pos.class', 'level.class', 'server.class',
            'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
 CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
-WORDS = {'input.glfw', 'screenshot.args'}
+WORDS = {'screenshot.args'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
 CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'connection.command': ['java.lang.String'],
          'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],

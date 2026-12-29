@@ -26,6 +26,7 @@ public final class InputTransformer implements ClassFileTransformer {
 	static final String SDL_EVENTS = "org/lwjgl/sdl/SDLEvents";
 	static final String SDL_VIDEO = "org/lwjgl/sdl/SDLVideo";
 	static final String WINDOWS_DISPLAY = "org/lwjgl/opengl/WindowsDisplay";
+	private static final String KEYBOARD = "org/lwjgl/input/Keyboard";
 	private static final String SDL_MOUSE = "org/lwjgl/sdl/SDLMouse";
 	private static final Set<String> LIBRARIES = new HashSet<>(Arrays.asList(GLFW, MOUSE, SDL_EVENTS, SDL_VIDEO, WINDOWS_DISPLAY));
 	private static final String CREATE_WINDOW = "createWindow(Lorg/lwjgl/opengl/DrawableLWJGL;Lorg/lwjgl/opengl/DisplayMode;Ljava/awt/Canvas;II)";
@@ -45,8 +46,10 @@ public final class InputTransformer implements ClassFileTransformer {
 				"glfwSetCharCallback(JLorg/lwjgl/glfw/GLFWCharCallbackI;)",
 				"glfwSetCharModsCallback(JLorg/lwjgl/glfw/GLFWCharModsCallbackI;)", "glfwSetInputMode(JII)",
 				"glfwSetCursorPos(JDD)", "glfwDestroyWindow(J)", "glfwGetKey(JI)");
-		change(MOUSE, "next()", "setGrabbed(Z)", "setCursorPosition(II)");
+		change(MOUSE, "next()", "getX()", "getY()", "setGrabbed(Z)", "setCursorPosition(II)");
+		change(KEYBOARD, "next()", "getEventKey()", "getEventCharacter()", "getEventKeyState()", "isRepeatEvent()", "isKeyDown(I)");
 		change(SDL_MOUSE, "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
+		change("org/lwjgl/sdl/SDLKeyboard", "SDL_GetKeyboardState()", "SDL_GetModState()");
 		if (hooks.quietStart) {
 			change(GLFW, "nglfwCreateWindow(IIJJJ)"); // both variants of glfwCreateWindow end here
 			change(SDL_VIDEO, "nSDL_CreateWindow(JIIJ)", "SDL_CreateWindowWithProperties(I)");
@@ -63,10 +66,9 @@ public final class InputTransformer implements ClassFileTransformer {
 			for (String kind : new String[] {"", "Relative", "Global"}) {
 				change(SDL_MOUSE, "SDL_Get" + kind + "MouseState(Ljava/nio/FloatBuffer;Ljava/nio/FloatBuffer;)");
 			}
-			change("org/lwjgl/sdl/SDLKeyboard", "SDL_GetKeyboardState()", "SDL_GetModState()");
 			// without poll LWJGL 2 fetches nothing from the system: no events, and every value stays at rest
 			change(MOUSE, "poll()");
-			change("org/lwjgl/input/Keyboard", "poll()");
+			change(KEYBOARD, "poll()");
 		}
 	}
 
@@ -220,10 +222,13 @@ public final class InputTransformer implements ClassFileTransformer {
 					visitInsn(Opcodes.RETURN);
 					break;
 				case "next":
-					callHook();
-					visitTypeInsn(Opcodes.CHECKCAST, "[I");
-					ifAnswered(original, "[I", this::nextFromHook);
-					break;
+					if (owner.equals(MOUSE)) {
+						callHook();
+						visitTypeInsn(Opcodes.CHECKCAST, "[I");
+						ifAnswered(original, "[I", this::nextFromHook);
+						break;
+					}
+					// the keyboard's getters ask the hook themselves
 				default:
 					callHook();
 					ifAnswered(original, "java/lang/Object", this::returnAnswer);
@@ -252,7 +257,7 @@ public final class InputTransformer implements ClassFileTransformer {
 			visitTypeInsn(Opcodes.ANEWARRAY, "java/lang/Object");
 			visitInsn(Opcodes.DUP);
 			visitInsn(Opcodes.ICONST_0);
-			visitLdcInsn(name);
+			visitLdcInsn(name.equals("next") ? owner.substring(owner.lastIndexOf('/') + 1) + ".next" : name);
 			visitInsn(Opcodes.AASTORE);
 			int slot = firstSlot;
 			for (int i = 0; i < args.length; i++) {
@@ -303,6 +308,9 @@ public final class InputTransformer implements ClassFileTransformer {
 				case Type.SHORT:
 					unbox("java/lang/Short", "shortValue", "()S");
 					break;
+				case Type.CHAR:
+					unbox("java/lang/Character", "charValue", "()C");
+					break;
 				case Type.BOOLEAN:
 					unbox("java/lang/Boolean", "booleanValue", "()Z");
 					break;
@@ -325,8 +333,9 @@ public final class InputTransformer implements ClassFileTransformer {
 			putFromEvent(3, "event_y", "I");
 			putFromEvent(2, "x", "I");
 			putFromEvent(3, "y", "I");
+			putFromEvent(4, "event_dwheel", "I");
 			visitInsn(Opcodes.POP);
-			for (String field : new String[] {"event_dx", "event_dy", "event_dwheel"}) {
+			for (String field : new String[] {"event_dx", "event_dy"}) {
 				visitInsn(Opcodes.ICONST_0);
 				visitFieldInsn(Opcodes.PUTSTATIC, owner, field, "I");
 			}

@@ -101,7 +101,7 @@ GAME = PLAIN | {
 }
 FILE = {'client.class': 'net.Client', 'client.screen': 'screen', 'client.run': 'execute', 'client.level': 'at.count', 'client.set_screen': 'open',
         'screen.class': 'net.Title', 'client.world_screens': 'net.Screen,net.Title', 'screenshot.class': 'net.Pics', 'screenshot.method': 'grab',
-        'screenshot.args': 'folder,name,target,callback', 'screenshot.target': 'screen', 'input.glfw': 'true'}
+        'screenshot.args': 'folder,name,target,callback', 'screenshot.target': 'screen'}
 
 
 def test_everything_fits():

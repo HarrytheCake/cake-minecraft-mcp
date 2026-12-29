@@ -9,6 +9,7 @@ public class Keyboard {
 	public static final Queue<Integer> REAL = new ArrayDeque<>();
 	private static final Queue<Integer> READ = new ArrayDeque<>();
 	private static boolean down;
+	private static int key;
 
 	public static void poll() {
 		down = !REAL.isEmpty();
@@ -17,7 +18,25 @@ public class Keyboard {
 	}
 
 	public static boolean next() {
-		return READ.poll() != null;
+		Integer next = READ.poll();
+		if (next != null) key = next;
+		return next != null;
+	}
+
+	public static int getEventKey() {
+		return key;
+	}
+
+	public static char getEventCharacter() {
+		return 'r';
+	}
+
+	public static boolean getEventKeyState() {
+		return false;
+	}
+
+	public static boolean isRepeatEvent() {
+		return true;
 	}
 
 	public static boolean isKeyDown(int key) {

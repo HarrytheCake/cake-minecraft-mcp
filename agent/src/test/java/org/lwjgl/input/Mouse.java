@@ -39,6 +39,14 @@ public class Mouse {
 		return down + " " + x + " " + y + " " + dwheel;
 	}
 
+	public static int getX() {
+		return x;
+	}
+
+	public static int getY() {
+		return y;
+	}
+
 	public static boolean next() {
 		int[] e = READ.poll();
 		if (e == null) return false;

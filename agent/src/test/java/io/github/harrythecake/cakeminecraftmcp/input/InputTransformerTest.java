@@ -185,16 +185,166 @@ class InputTransformerTest {
 		}
 	}
 
+	static final String KEYBOARD = "org.lwjgl.input.Keyboard";
+
+	/** What the game reads, as {@code type and data} of each event. */
+	List<String> sent() throws Exception {
+		@SuppressWarnings("unchecked")
+		List<String> calls = (List<String>) sdl.get(SDL + "SDLEvents", "CALLS");
+		List<String> copy = new ArrayList<>(calls);
+		calls.clear();
+		return copy;
+	}
+
 	@Test
-	void theOtherLibrariesCannotTypeOrScrollYet() throws Exception {
-		for (Library library : new Library[] {sdl, lwjgl2}) {
-			hooks = new Hooks(false, false);
-			hooks.install();
-			Clicker clicker = clicker(library);
-			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.scroll(1, 2, 3)).code());
-			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.type("a")).code());
-			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.key(257, 0)).code());
+	void sdlTurnsTheWheelAndTypes() throws Exception {
+		Clicker clicker = clicker(sdl);
+		clicker.scroll(10, 20, -2);
+		String wheel = "1027 window 1090 x 0.0 y -1.0 mouse_x 10.0 mouse_y 20.0 integer_x 0 integer_y -1";
+		assertEquals(Arrays.asList("move window 1090 x 10.0 y 20.0", wheel, wheel), sent());
+		assertTrue(clicker.pending());
+		readAll();
+		assertFalse(clicker.pending());
+
+		clicker.type("a\ud83c\udf70");
+		assertEquals("[771 window 1090 text a\ud83c\udf70]", sent().toString());
+		assertTrue(clicker.pending());
+		readAll();
+		assertFalse(clicker.pending());
+
+		clicker.key(257, 0);
+		assertEquals(Arrays.asList("768 window 1090 scancode 40 key 13 mod 0 down true", "769 window 1090 scancode 40 key 13 mod 0 down false"), sent());
+		assertTrue(clicker.pending());
+		readAll();
+		clicker.key('A', Clicker.CTRL);
+		assertEquals("768 window 1090 scancode 4 key 97 mod 64 down true", sent().get(0));
+		clicker.key('0', Clicker.SHIFT);
+		assertEquals("768 window 1090 scancode 39 key 48 mod 1 down true", sent().get(0));
+		clicker.key(265, 0);
+		assertEquals("768 window 1090 scancode 82 key 1073741906 mod 0 down true", sent().get(0));
+		assertEquals(0, sdl.get(SDL + "SDL_Event", "open"));
+	}
+
+	void readAll() throws Exception {
+		((Queue<?>) sdl.get(SDL + "SDLEvents", "QUEUE")).clear();
+	}
+
+	@Test
+	void sdlHoldsModifierKeysUntilTheyAreReleased() throws Exception {
+		for (boolean ignore : new boolean[] {false, true}) {
+			options(false, ignore);
+			Library sdl = new Library("org.lwjgl.sdl.", "org.lwjgl.PointerBuffer");
+			Clicker clicker = clicker(sdl, SDL + "SDLEvents");
+			clicker.click(1, 2, 0, Clicker.SHIFT);
+			assertEquals((short) 1, sdl.call(SDL + "SDLKeyboard", "SDL_GetModState"));
+			assertEquals("225 229 ", sdlKeys(sdl));
+			clicker.key(257, Clicker.SHIFT | Clicker.CTRL);
+			assertEquals((short) 65, sdl.call(SDL + "SDLKeyboard", "SDL_GetModState"));
+			assertEquals("224 225 228 229 ", sdlKeys(sdl));
+			clicker.release();
+			assertEquals((short) (ignore ? 0 : 3), sdl.call(SDL + "SDLKeyboard", "SDL_GetModState"));
+			assertEquals(ignore, sdlKeys(sdl).isEmpty());
 		}
+	}
+
+	static String sdlKeys(Library sdl) throws Exception {
+		ByteBuffer keys = (ByteBuffer) sdl.call(SDL + "SDLKeyboard", "SDL_GetKeyboardState");
+		StringBuilder held = new StringBuilder();
+		for (int key = 0; key < keys.remaining(); key++) if (keys.get(key) != 0) held.append(key).append(' ');
+		return held.toString();
+	}
+
+	Clicker clicker(Library library, String loaded) throws Exception {
+		library.loadClass(loaded);
+		return Clicker.of(hooks);
+	}
+
+	/** What the game asks LWJGL 2 about a key event. */
+	String readKey() throws Exception {
+		if (!(Boolean) lwjgl2.call(KEYBOARD, "next")) return "nothing";
+		return lwjgl2.call(KEYBOARD, "getEventKey") + " " + (int) (Character) lwjgl2.call(KEYBOARD, "getEventCharacter") + " " + lwjgl2.call(KEYBOARD, "getEventKeyState")
+				+ " " + lwjgl2.call(KEYBOARD, "isRepeatEvent");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void lwjgl2Types() throws Exception {
+		Clicker clicker = clicker(lwjgl2);
+		((Queue<Integer>) lwjgl2.get(KEYBOARD, "REAL")).add(77);
+		lwjgl2.call(KEYBOARD, "poll");
+		clicker.type("h\u00e9");
+		assertTrue(clicker.pending());
+		assertEquals("0 104 true false", readKey());
+		assertEquals("0 233 true false", readKey());
+		assertFalse(clicker.pending());
+		clicker.key(257, 0);
+		assertEquals("28 13 true false", readKey());
+		assertEquals("28 13 false false", readKey());
+		clicker.key('A', Clicker.CTRL);
+		assertEquals(true, lwjgl2.call(KEYBOARD, "isKeyDown", 29));
+		assertEquals("30 0 true false", readKey()); // a letter types nothing
+		assertEquals("30 0 false false", readKey());
+		clicker.release();
+		assertEquals("77 114 false true", readKey()); // then the real keyboard again
+		assertEquals("nothing", readKey());
+		int[][] codes = {{256, 1}, {258, 15}, {259, 14}, {261, 211}, {262, 205}, {263, 203}, {264, 208}, {265, 200}, {266, 201}, {267, 209}, {268, 199}, {269, 207}, {32, 57},
+				{'Z', 44}, {'0', 11}, {'9', 10}};
+		for (int[] code : codes) {
+			clicker.key(code[0], 0);
+			assertTrue(readKey().startsWith(code[1] + " "), code[0] + "");
+			readKey();
+		}
+	}
+
+	@Test
+	void lwjgl2HoldsModifierKeysUntilTheyAreReleased() throws Exception {
+		options(false, true);
+		Clicker clicker = clicker(lwjgl2);
+		clicker.click(1, 2, 0, Clicker.SHIFT);
+		assertEquals("true true false false", keysDown(42, 54, 29, 157));
+		clicker.release();
+		assertEquals("false false false false", keysDown(42, 54, 29, 157));
+		clicker.click(1, 2, 0, Clicker.CTRL);
+		assertEquals("false false true true", keysDown(42, 54, 29, 157));
+	}
+
+	String keysDown(int... keys) throws Exception {
+		List<String> down = new ArrayList<>();
+		for (int key : keys) down.add(lwjgl2.call(KEYBOARD, "isKeyDown", key).toString());
+		return String.join(" ", down);
+	}
+
+	/** Lists look where the pointer was in the last frame, so the wheel turns only after the game has drawn one. */
+	@Test
+	void lwjgl2MovesThePointerBeforeTheWheelTurns() throws Exception {
+		Clicker clicker = clicker(lwjgl2);
+		clicker.scroll(10, 20, 2);
+		assertEquals("10 459", lwjgl2.call(MOUSE, "getX") + " " + lwjgl2.call(MOUSE, "getY"));
+		assertEquals(false, lwjgl2.call(MOUSE, "next"));
+		assertTrue(clicker.pending());
+		Thread.sleep(200);
+		for (int i = 0; i < 2; i++) {
+			assertTrue(clicker.pending());
+			assertEquals(true, lwjgl2.call(MOUSE, "next"));
+			assertTrue(lwjgl2.call(MOUSE, "event").toString().startsWith("-1 false 10 459 0 0 120 "));
+		}
+		assertFalse(clicker.pending());
+		assertEquals(false, lwjgl2.call(MOUSE, "next"));
+		clicker.scroll(10, 20, -1);
+		assertTrue(clicker.cancel());
+		assertFalse(clicker.pending());
+	}
+
+	@Test
+	void aWithdrawnLwjgl2TextNeverHappens() throws Exception {
+		Clicker clicker = clicker(lwjgl2);
+		clicker.type("ab");
+		assertTrue(clicker.cancel());
+		assertEquals("nothing", readKey());
+		clicker.type("ab");
+		readKey();
+		assertFalse(clicker.cancel()); // half of it is in the game
+		assertEquals("0 98 true false", readKey());
 	}
 
 	/** Screens ask GLFW for Shift and Ctrl themselves, others look at the callback's modifier bits. */
@@ -231,19 +381,6 @@ class InputTransformerTest {
 			if ((Integer) glfw.call(GLFW, "glfwGetKey", 7L, key) == 1) held.append(key).append(' ');
 		}
 		return held.toString();
-	}
-
-	@Test
-	void theOtherLibrariesRefuseModifierKeysBeforeAnythingIsClicked() throws Exception {
-		for (Library library : new Library[] {sdl, lwjgl2}) {
-			hooks = new Hooks(false, false);
-			hooks.install();
-			Clicker clicker = clicker(library);
-			assertEquals("NOT_ON_THIS_VERSION", assertThrows(BridgeError.class, () -> clicker.click(1, 2, 0, Clicker.SHIFT)).code());
-			assertFalse(clicker.pending());
-			clicker.click(1, 2, 0, 0);
-			assertTrue(clicker.pending());
-		}
 	}
 
 	@Test
@@ -536,7 +673,11 @@ class InputTransformerTest {
 		options(false, true);
 		Queue<int[]> queue = (Queue<int[]>) sdl.get(SDL + "SDLEvents", "QUEUE");
 		for (int type : new int[] {0x300, 0x301, 0x302, 0x303, 0x307, 0x400, 0x401, 0x402, 0x403, 0x210}) queue.add(new int[] {type, 1});
-		clicker(sdl).click(10.5, 20, 1);
+		Clicker clicker = clicker(sdl);
+		clicker.click(10.5, 20, 1);
+		clicker.scroll(10.5, 20, 1);
+		clicker.type("a");
+		clicker.key(257, 0);
 		for (int type : new int[] {0x100, 0x304, 0x401}) queue.add(new int[] {type, 0});
 
 		Object event = sdl.call(SDL + "SDL_Event", "calloc");
@@ -544,7 +685,7 @@ class InputTransformerTest {
 		while ((Boolean) sdl.call(SDL + "SDLEvents", "SDL_PollEvent", event)) {
 			seen.add(Integer.toHexString((Integer) event.getClass().getMethod("type").invoke(event)));
 		}
-		assertEquals("[210, 400, 401, 402, 100, 304]", seen.toString());
+		assertEquals("[210, 400, 401, 402, 400, 403, 303, 300, 301, 100, 304]", seen.toString());
 
 		FloatBuffer x = FloatBuffer.allocate(1);
 		FloatBuffer y = FloatBuffer.allocate(1);
