@@ -1,0 +1,31 @@
+// Minecraft 1.21.1 with NeoForge and KubeJS, for tests of scripts. The scripts are in run/kubejs, which isn't in Git.
+plugins {
+	id 'java'
+	id 'net.neoforged.moddev' version '2.0.152'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+neoForge {
+	version = '21.1.269'
+	runs {
+		client {
+			client()
+			jvmArgument '-Xmx2G'
+		}
+	}
+}
+
+repositories {
+	maven {
+		url = 'https://maven.latvian.dev/releases'
+		content { includeGroup 'dev.latvian.mods' }
+	}
+}
+
+dependencies {
+	runtimeOnly('dev.latvian.mods:kubejs-neoforge:2101.7.2-build.382') { transitive = false } // its libraries are inside
+	runtimeOnly 'dev.latvian.mods:rhino:2101.2.7-build.81'
+}

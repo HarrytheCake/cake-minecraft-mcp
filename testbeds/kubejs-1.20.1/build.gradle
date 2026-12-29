@@ -1,0 +1,36 @@
+// Minecraft 1.20.1 with Forge and KubeJS, for tests of scripts. The scripts are in run/kubejs, which isn't in Git.
+plugins {
+	id 'java'
+	id 'net.neoforged.moddev.legacyforge' version '2.0.152'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(17) }
+}
+
+legacyForge {
+	version = '1.20.1-47.4.32'
+	runs {
+		client {
+			client()
+			jvmArgument '-Xmx2G'
+		}
+	}
+}
+
+repositories {
+	maven {
+		url = 'https://maven.latvian.dev/releases'
+		content { includeGroup 'dev.latvian.mods' }
+	}
+	maven {
+		url = 'https://maven.architectury.dev/'
+		content { includeGroup 'dev.architectury' }
+	}
+}
+
+dependencies {
+	modRuntimeOnly('dev.latvian.mods:kubejs-forge:2001.6.5-build.26') { transitive = false }
+	modRuntimeOnly('dev.latvian.mods:rhino-forge:2001.2.3-build.10') { transitive = false }
+	modRuntimeOnly('dev.architectury:architectury-forge:9.2.14') { transitive = false }
+}
