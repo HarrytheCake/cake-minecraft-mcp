@@ -1,6 +1,10 @@
 """Starts without Gradle, several run folders of one project, and more than two games."""
 import json
 import os
+import shutil
+import subprocess
+import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,6 +13,7 @@ from test_launcher import code, setup, slots, wait_until  # noqa: F401
 
 from cake_minecraft_mcp import launcher as launcher_module
 from cake_minecraft_mcp.launcher import Launcher
+from cake_minecraft_mcp.system import end_process
 
 
 @pytest.fixture
@@ -58,6 +63,90 @@ def test_each_copy_has_its_own_run_folder(recorded, setup):  # noqa: F811
     (home / 'fake-1/config/fake.toml').write_text('a = 2')
     launcher.start(profile, copy=1)
     assert (home / 'fake-1/config/fake.toml').read_text() == 'a = 2'  # copied only once
+
+
+@pytest.mark.parametrize('what', [{'project': 'other'}, {'gradle': ['gradlew.bat', '-Pa=c']}, {'mc_version': '1.21.1'}, {'loader': 'neoforge'},
+                                  {'names': 'mcp'}, {'run_dir': 'other/run'}])
+def test_a_profile_that_means_something_else_now(recorded, setup, what):  # noqa: F811
+    """The old build would run under the new name."""
+    launcher, profile = recorded
+    launcher.start(profile, copy=1).stop()
+    (setup.root / 'other').mkdir()
+    changed = replace(profile, **{key: setup.root / value if key in ('project', 'run_dir') else value for key, value in what.items()})
+    for how in ({'without_gradle': True}, {'copy': 1}, {'copy': 2}):
+        error = code(lambda: launcher.start(changed, **how))
+        assert error.code == 'NO_RECORDED_START' and next(iter(what)) in error.message, error
+
+
+def test_a_copy_of_something_else_is_not_used(recorded, setup):  # noqa: F811
+    launcher, profile = recorded
+    launcher.start(profile, copy=1).stop()
+    changed = replace(profile, mc_version='1.21.1')
+    launcher.start(changed).stop()  # so its command is recorded
+    error = code(lambda: launcher.start(changed, copy=1))
+    assert error.code == 'COPY_OF_SOMETHING_ELSE' and '1.20.4' in error.message and 'fake-1' in error.message
+    launcher.start(changed, copy=2).stop()
+    assert slots(setup.root) == []
+
+
+def test_a_copy_has_every_folder_of_the_mods(recorded):
+    launcher, profile = recorded
+    for folder in ('kubejs/assets/m/textures/screenshots', 'config/backups', 'config/m/logs', 'logs', 'screenshots'):
+        (profile.run_dir / folder).mkdir(parents=True, exist_ok=True)
+        (profile.run_dir / folder / 'a.txt').write_text('a')
+    game = launcher.start(profile, copy=1)
+    copied = {path.parent.relative_to(game.profile.run_dir).as_posix() for path in game.profile.run_dir.rglob('a.txt')}
+    assert copied == {'kubejs/assets/m/textures/screenshots', 'config/backups', 'config/m/logs'}
+
+
+def test_a_start_can_be_cancelled_while_its_run_folder_is_copied(recorded, setup, monkeypatch):  # noqa: F811
+    launcher, profile = recorded
+    cancel = threading.Event()
+    created = []
+    for n in range(5):
+        (profile.run_dir / f'config/{n}.toml').write_text('a')
+    copied, copy = [], shutil.copy2
+
+    def slow(source, to, **more):
+        copied.append(source)
+        cancel.set()
+        return copy(source, to, **more)
+    monkeypatch.setattr(shutil, 'copy2', slow)
+    assert code(lambda: launcher.start(profile, cancel, created.append, copy=1)).code == 'START_CANCELLED'
+    assert len(copied) == 1 and not created and slots(setup.root) == []
+    monkeypatch.undo()
+    launcher.start(profile, copy=1).stop()  # half a copy isn't used
+    assert len(list((setup.root / 'home/copies/fake-1/config').iterdir())) == 6
+
+
+def test_slots_stay_while_a_game_of_a_killed_server_runs(recorded, setup):  # noqa: F811
+    launcher, profile = recorded
+    script = setup.root / 'server.py'
+    script.write_text(f'''
+import json, os
+from pathlib import Path
+from cake_minecraft_mcp.launcher import Launcher
+from cake_minecraft_mcp.profile import Profile
+root = Path({str(setup.root)!r})
+launcher = Launcher(root / 'agent.jar', root / 'home', slot_bases=(root / 'cake', root / 'skill'), stop_limit_s=1, max_games=3)
+profile = Profile(name='fake', project=root / 'project', gradle=['gradlew.bat', '-Pa=b'], task=':x:runClient', mc_version='1.20.4', loader='fabric',
+                  names='mojang', gradle_java=root / 'jdk', run_dir=root / 'project/run', start_timeout_s=20)
+games = [launcher.start(profile, copy=n) for n in (1, 2, 3)]
+(root / 'games').write_text(json.dumps([game.identity for game in games]))
+os._exit(1)
+''')
+    subprocess.run([sys.executable, str(script)], timeout=60)
+    games = json.loads((setup.root / 'games').read_text())
+    try:
+        end_process(*games[0])
+        error = code(lambda: launcher.start(profile, copy=4))
+        assert error.code == 'NO_FREE_SLOT' and str(games[1][0]) in error.message
+        assert len(slots(setup.root)) == 4
+    finally:
+        for game in games[1:]:
+            end_process(*game)
+    launcher.start(profile, copy=4).stop()
+    assert slots(setup.root) == []
 
 
 def test_needs_a_normal_start_first(setup, monkeypatch):  # noqa: F811
@@ -126,5 +215,6 @@ def test_more_games_need_both_slots(recorded, setup):  # noqa: F811
     launcher, profile = recorded
     launcher.start(profile, copy=1)
     many = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases, stop_limit_s=1, max_games=12)
-    assert code(lambda: many.start(profile, copy=2)).code == 'NO_FREE_SLOT'
+    error = code(lambda: many.start(profile, copy=2))
+    assert error.code == 'NO_FREE_SLOT' and 'Two dev clients' not in error.message and '--max-games' in error.message
     assert len(slots(setup.root)) == 2  # only the first game's

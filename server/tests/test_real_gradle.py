@@ -84,7 +84,7 @@ tasks.register('runOther')
     yield lambda task=':runClient', version='1.20.4', **more: launcher.start(Profile(
         name='real', project=project, gradle=['gradlew.bat', '--console=plain'], task=task, mc_version=version,
         loader='fabric', names='mojang', gradle_java=Path(os.environ['JAVA_HOME']), run_dir=project / 'run',
-        start_timeout_s=60, world=tmp_path / 'template', allowed_jvm_args=('-Dmymod.',)), **more)
+        start_timeout_s=60, world=tmp_path / 'template', allowed_jvm_args=('-Dmymod.', '-Xmx')), **more)
     for game in launcher.games:
         game.stop()
 
@@ -120,7 +120,23 @@ def test_ours_come_after_those_a_plugin_adds_late(start, tmp_path):
     seen = (tmp_path / 'A(1)/run/arguments').read_text(encoding='utf-8').splitlines()
     assert seen == ['showing', 'late', '--quickPlaySingleplayer', WORLD, 'mine']
     record = json.loads((tmp_path / 'home/commands/real.json').read_text(encoding='utf-8'))
-    assert record['main_args'] == ['showing', 'late', '--quickPlaySingleplayer', WORLD]
+    assert record['main_args'] == ['showing', 'late']
+
+
+def test_the_record_has_only_the_projects_own_arguments(start, tmp_path):
+    """Gradle joins some of ours with the project's: the last -Xmx counts, and each property has one value."""
+    build = tmp_path / 'A(1)/build.gradle'
+    build.write_text(build.read_text() + """
+tasks.named('runClient') {
+    jvmArgs '-Xmx300m', '-Dmymod.mode=a'
+}
+""")
+    start(jvm_args=['-Dmymod.mode=b', '-Xmx200m', '-Dmymod.empty=', '-Dmymod.twice=1', '-Dmymod.twice=2']).stop()
+    text = (tmp_path / 'home/commands/real.json').read_text(encoding='utf-8')
+    record = json.loads(text)
+    assert '-Xmx300m' in record['java_args'] and '-Dmymod.mode=a' in record['java_args'] and record['main_args'] == []
+    assert not [part for part in ('-Xmx200m', 'mymod.empty', 'mymod.twice', 'mode=b', '-javaagent') if part in text]
+    start(copy=1).stop()
 
 
 def test_a_version_without_names(start):

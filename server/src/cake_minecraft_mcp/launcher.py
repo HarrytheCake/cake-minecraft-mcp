@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .client import BridgeError
-from .direct import DirectStart, copy_run_folder, in_copy, record_path
+from .direct import DirectStart, about, copy_run_folder, in_copy, record_path
 from .files import remove, write_whole
 from .game import GameHandle, crash_error
 from .profile import Profile
@@ -102,9 +102,9 @@ class Launcher:
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
             raise BridgeError('BAD_PROFILE', f'{profile.name}: the project folder does not exist.')
-        original = profile.run_dir
-        profile = in_copy(self.home, profile, copy)
+        original = profile
         direct = DirectStart(self.home, profile) if without_gradle or copy else None
+        profile = in_copy(self.home, profile, copy)
         command = direct or self._command(profile)
         cancel = cancel or threading.Event()
         extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if quick_play else []}
@@ -114,12 +114,12 @@ class Launcher:
             self._loading += 1
         try:
             try:
-                copy_run_folder(original, profile.run_dir)
+                copy_run_folder(original, profile.run_dir, cancel)
             except BaseException as e:
                 slots.release()
                 remove(lock)
                 if isinstance(e, OSError):  # shutil.Error too
-                    raise BridgeError('RUN_FOLDER_NOT_COPIED', f'{original} could not be copied: {str(e)[:500]}') from None
+                    raise BridgeError('RUN_FOLDER_NOT_COPIED', f'{original.run_dir} could not be copied: {str(e)[:500]}') from None
                 raise
             game = self._run(profile, command, extra, lock, slots, cancel if open_world else None)
             try:
@@ -268,6 +268,7 @@ class Launcher:
             'CAKE_MINECRAFT_MCP_RUN': json.dumps(extra),
             'CAKE_MINECRAFT_MCP_RECORD': str(record_path(self.home, profile).resolve()),
             'CAKE_MINECRAFT_MCP_RUN_DIR': str(profile.run_dir),
+            'CAKE_MINECRAFT_MCP_ABOUT': json.dumps(about(profile)),
         }
 
     def _locks(self) -> list[Path]:
@@ -310,15 +311,27 @@ class Launcher:
             except (OSError, ValueError, KeyError, TypeError):
                 pass  # only whoever wants this run folder has to know
 
-    @staticmethod
-    def _free(lock: Path, old: dict) -> None:
-        Slots.release_of_dead([Path(p) for p in old.get('slots', [])], old['pid'])
+    def _free(self, lock: Path, old: dict) -> None:
+        shared = self._slots_of_other_games(lock, old)
+        Slots.release_of_dead([Path(p) for p in old.get('slots', []) if p not in shared], old['pid'])
         try:
             if json.loads(lock.read_text(encoding='utf-8')) != old:
                 return  # another server was faster and has the run folder now
         except (OSError, ValueError):
             return
         remove(lock)
+
+    def _slots_of_other_games(self, lock: Path, old: dict) -> set[str]:
+        """With more than two games, all of a server's games hold the same slots, until the last one has ended."""
+        found = set()
+        for other in self._locks():
+            try:
+                its = json.loads(other.read_text(encoding='utf-8'))
+                if other != lock and (its['pid'], its['started_ms']) == (old['pid'], old['started_ms']) and self._process_of(its):
+                    found.update(its.get('slots', []))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return found
 
     @staticmethod
     def _names(slots: Slots) -> list[str]:

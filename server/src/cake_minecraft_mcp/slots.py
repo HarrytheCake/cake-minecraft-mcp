@@ -78,11 +78,15 @@ class SharedSlots:
             if self._users >= self._limit:
                 raise BridgeError('NO_FREE_SLOT', f'{self._limit} dev clients are already running.')
             if not self._users:
-                first = Slots.reserve(self._bases)
+                first = Slots([])
                 try:
+                    first = Slots.reserve(self._bases)
                     second = Slots.reserve(self._bases)
-                except BaseException:
+                except BaseException as e:
                     first.release()
+                    if isinstance(e, BridgeError):
+                        raise BridgeError(e.code, 'Another server or tool runs a dev client. With --max-games above 2, this server starts its first '
+                                                  'game only when no other one runs.') from None
                     raise
                 self._all = Slots(first.paths + second.paths)
             self._users += 1

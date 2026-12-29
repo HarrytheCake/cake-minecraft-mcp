@@ -47,7 +47,7 @@ def _let_time_pass(game: GameHandle, ticks: int, cancel: threading.Event) -> dic
         if tick is not None and tick != last:
             last, moved = tick, now
         elif now - moved > STILL_S:
-            why = (f"The world's time has stood still for {STILL_S} s, so the command may not have run yet. The game may be "
+            why = (f"The world's time has stood still for {STILL_S} s, so nothing may have come of it yet. The game may be "
                    f'paused. Its screen: {status.get("screen")}.')
         elif now - begin > 10 + ticks * SLOW_TICK_S:
             why = 'The game runs very slowly.'

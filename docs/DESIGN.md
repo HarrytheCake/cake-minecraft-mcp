@@ -105,7 +105,7 @@ Clicks enter where a real mouse click would. Minecraft and other mods then handl
 
 Everything that has to know Minecraft: the current screen, widgets, slots, commands, screenshots, opening a world.
 
-- **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses on one version. `releases.properties` says which other releases can use the same file. The aim is to use as few names as possible.
+- **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses on one version. `releases.properties` says which other releases can use the same file. In a list of screens, an entry that ends with a dot stands for a whole package. The aim is to use as few names as possible.
 - **Variants.** Where Minecraft changed how something works, not just its name, there's one small Java class per way of doing it. Example: commands went through normal chat before 1.19 and have their own path since.
 - **Paths, not only names.** Things move between classes: the current screen is `screen` on the main class in 1.20.4, and `gui.screen()` in 26.4.1. A names file can hold such a path.
 - **Name sets.** A dev client uses the names its project chose. Version 1 supports Mojang's names (1.14.4 and newer) and MCP names (Forge 1.12 – 1.16). Yarn names, used by many Fabric projects, come next. **(proposal)**
@@ -124,7 +124,7 @@ If a name is missing, only the tools that need it are switched off, with a clear
 | **Unverified** | All names exist in this version, but nobody ran it. It starts, and `mc_status` says "unverified" |
 | **Not available** | Names are missing. `mc_status` lists which tools don't work |
 
-An automatic check compares the names files with **every** release from 1.12, without starting the game. So a new Minecraft version shows its missing names in one run. Mojang's mappings are downloaded for the check, never stored in the repo.
+An automatic check compares the names files with **every** release from 1.12, without starting the game. So a new Minecraft version shows its missing names in one run, and screens about servers, Realms, friends or worlds that no list has yet. Mojang's mappings are downloaded for the check, never stored in the repo.
 
 **Supported** since [step 6](results/step-6.md):
 
@@ -246,7 +246,7 @@ Loom 1.19.3 (Fabric) and ModDevGradle 2.0.151 (NeoForge) both build their run ta
 
 The token stays out of the command line, where other programs could read it. Only the folder path is passed.
 
-**Without Gradle.** When a game that Gradle started ends normally, the launcher keeps the parts of its Java command in `~/.cake-minecraft-mcp/commands/<profile>.json`. `without_gradle` starts the game again from that. Nothing is compiled, so it's for scripts, data packs and more copies. If something the command needs is gone, the start is refused and says to start normally once.
+**Without Gradle.** When a game that Gradle started ends normally, the launcher keeps the parts of its Java command in `~/.cake-minecraft-mcp/commands/<profile>.json`. `without_gradle` starts the game again from that. Nothing is compiled, so it's for scripts, data packs and more copies. If something the command needs is gone, or the profile means another project or version now, the start is refused and says to start normally once.
 
 ### Stopping
 

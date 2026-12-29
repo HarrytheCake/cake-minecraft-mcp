@@ -415,13 +415,10 @@ if mode == 'crash_on_stop':
 if mode == 'bad_exit':
     sys.exit(3)
 if not agent:  # what the init script does after the game
-    own = json.loads(os.environ['CAKE_MINECRAFT_MCP_RUN'])
-    given = f'-javaagent:{os.environ["CAKE_MINECRAFT_MCP_AGENT"]}={folder}'
     run_dir = str(Path('run').resolve())  # Fabric's plugin tells the agent's argument twice
     record = Path(os.environ['CAKE_MINECRAFT_MCP_RECORD'])
     record.parent.mkdir(exist_ok=True)
     record.write_text(json.dumps({
-        'task': os.environ['CAKE_MINECRAFT_MCP_TASK'], 'folder': run_dir, 'java': sys.executable,
-        'java_args': [__file__, '-Dlog=' + run_dir + '\\log.xml', given, *own['jvm_args'], given], 'class_path': __file__, 'main': 'fake.Main',
-        'main_args': ['--own', *own['args']], 'environment': {'MOD_CLASSES': 'main'},
-        'own_agent': given, 'own_java_args': own['jvm_args'], 'own_main_args': own['args']}), encoding='utf-8')
+        'folder': run_dir, 'java': sys.executable,
+        'java_args': [__file__, '-Dlog=' + run_dir + '\\log.xml'], 'class_path': __file__, 'main': 'fake.Main',
+        'main_args': ['--own'], 'environment': {'MOD_CLASSES': 'main'}, 'about': os.environ['CAKE_MINECRAFT_MCP_ABOUT']}), encoding='utf-8')

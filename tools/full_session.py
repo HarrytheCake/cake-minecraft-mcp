@@ -2,15 +2,19 @@
 
     server/.venv/Scripts/python.exe tools/full_session.py <profile> [<profile> ...] [--without-gradle]
 
-Each profile needs a template world, and the mod project must not change what vanilla blocks and keys do. The test stands
-on a stone floor of its own, high up in the copy of that world. It takes about a minute for each game.
+Each profile needs a template world, and the loader's own package in `allowed_calls`: net.fabricmc.loader,
+net.minecraftforge.fml or net.neoforged.fml. The mod project must not change what vanilla blocks and keys do. The test
+stands on a stone floor of its own, high up in the copy of that world. It takes about a minute for each game.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import struct
 import sys
 import time
+import zlib
+from pathlib import Path
 
 import anyio
 from mcp import Client
@@ -18,6 +22,11 @@ from mcp.client.stdio import StdioServerParameters
 
 Y = 100
 CHEST, TABLE = [0, Y, 3], [2, Y, 3]
+# The loader's list of mods: every version has one, so every version can show that a call works
+MODS = {'fabric': {'class_name': 'net.fabricmc.loader.impl.FabricLoaderImpl', 'static_field': 'INSTANCE', 'method': 'isModLoaded'},
+        'neoforge': {'class_name': 'net.neoforged.fml.ModList', 'static_field': 'INSTANCE', 'method': 'isLoaded'},
+        'forge': {'class_name': 'net.minecraftforge.fml.ModList', 'static_field': 'INSTANCE', 'method': 'isLoaded'},
+        'forge 1.12': {'class_name': 'net.minecraftforge.fml.common.Loader', 'method': 'isModLoaded'}}
 
 
 class Session:
@@ -54,11 +63,22 @@ class Session:
             await self.call('open_screen', close=True)
 
 
+def shades(picture: str) -> int:
+    """How many different bytes the picture's data has: 1 or 2 if it's all in one colour."""
+    data, at, packed = Path(picture).read_bytes(), 8, b''
+    while at < len(data):
+        size, kind = struct.unpack('>I4s', data[at:at + 8])
+        if kind == b'IDAT':
+            packed += data[at + 8:at + 8 + size]
+        at += size + 12
+    return len(set(zlib.decompress(packed)))
+
+
 def screen(result: dict) -> str | None:
     return (result.get('after') or {}).get('screen')
 
 
-async def everything(s: Session, old: bool) -> None:
+async def everything(s: Session, old: bool, mods: dict) -> None:
     """`old`: Minecraft 1.12, where some commands and screens have other names."""
     call, check = s.call, s.check
     # The player falls until the floor is there, so it lands in creative mode before it can be hurt
@@ -68,7 +88,7 @@ async def everything(s: Session, old: bool) -> None:
     r = await call('command', command='say hello \u6e2c\u8a66')
     check('mc_command returns the chat', any('hello \u6e2c\u8a66' in line for line in r.get('chat', [])), r)
     r = await call('read_chat', position=0)
-    check('mc_read_chat', bool(r.get('position')), r)
+    check('mc_read_chat', any('hello \u6e2c\u8a66' in line for line in r.get('chat', [])), r)
     r = await call('wait_log', text='hello', limit_s=0)
     check('mc_wait_log finds a line from before', 'line' in r, r)
 
@@ -97,8 +117,12 @@ async def everything(s: Session, old: bool) -> None:
     check('mc_use sneaking places a block on the chest', any('placed' in line or 'Successfully found' in line for line in found.get('chat', [])), [r, found])
     r = await call('use', block=[0, Y, 60])
     check('mc_use refuses a block out of reach', r.get('error', {}).get('code') == 'NOT_IN_SIGHT', r)
-    r = await call('use', key='key.jump', hold_ticks=5)
-    check('mc_use holds a key', r.get('held_ticks') == 5, r)
+    area = f'@p[x=-4,y={Y - 1},z=1.5,dx=8,dy=3,dz=5]' if not old else f'@p[x=-4,y={Y - 1},z=2,dx=8,dy=3,dz=5]'
+    there = f'testfor {area}' if old else f'execute if entity {area} run say there'
+    moved = [any('there' in line or 'Found' in line for line in (await call('command', command=there)).get('chat', []))]
+    r = await call('use', key='key.forward', hold_ticks=20)
+    moved.append(any('there' in line or 'Found' in line for line in (await call('command', command=there)).get('chat', [])))
+    check('mc_use holds a key: the player walks', moved == [False, True] and r.get('held_ticks', 0) >= 20, [r, moved])  # more if the game was slow
     await s.commands('clear @p', 'give @p bow', 'give @p arrow 5', f'tp @p 0.5 {Y} 0.5 180 -30')
     r = await call('use', hold_ticks=25)
     opened = await call('use', key='key.inventory')
@@ -130,10 +154,13 @@ async def everything(s: Session, old: bool) -> None:
     after = [one['text'] for one in (await call('screen')).get('widgets', [])]
     check('mc_scroll moves a list', len(after) > 5 and before != after, [r, after])
     r = await call('screenshot')
-    check('mc_screenshot', r.get('width', 0) > 0, r)
+    check('mc_screenshot shows more than one colour', r.get('width', 0) > 0 and shades(r['path']) > 20, r)
     await s.close()
     r = await call('call', method='getName', class_name='java.lang.Thread')
     check("mc_call refuses Java's own classes", r.get('error', {}).get('code') == 'CALLS_NOT_ALLOWED', r)
+    for thread in ('server', 'client'):
+        r = [await call('call', **mods, args=[mod], thread=thread) for mod in ('minecraft', 'no_such_mod')]
+        check(f'mc_call on the {thread} thread', [one.get('value') for one in r] == [True, False], r)
     r = await call('status')
     game = r['games'][0]
     check('mc_status: everything available, back in the world', game['state'] == 'in_world' and game['screen'] is None and not game['not_available'], game)
@@ -152,7 +179,8 @@ async def run(profiles: list[str], without_gradle: bool) -> int:
             print(f'== {profile}: Minecraft {game["minecraft"]} {game["loader"]}, ready after {game["seconds"]} s')
             try:
                 s.check('mc_start: mods and everything available', bool(game.get('mods')) and not game['not_available'], game)
-                await everything(s, game['minecraft'].startswith('1.12'))
+                old = game['minecraft'].startswith('1.12')
+                await everything(s, old, MODS['forge 1.12' if old else game['loader']])
             except (KeyError, IndexError, TypeError) as e:  # an answer without what the next step needs
                 s.check('the session goes on to its end', False, f'{type(e).__name__}: {e} in line {e.__traceback__.tb_next.tb_lineno}')
             finally:

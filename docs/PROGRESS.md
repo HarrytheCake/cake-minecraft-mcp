@@ -7,9 +7,9 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
 | World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)), pushed |
 | 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
-| 5 `mc_use` and `mc_call` | Works in the real game, [result](results/step-5.md). Review next |
-| 6 Names check, other four versions, KubeJS | Works in the real games, [result](results/step-6.md). Review next, together with step 5 and 8a |
-| 7 Skill in skills-minecraft | – |
+| 5 `mc_use` and `mc_call` | Done, [result](results/step-5.md). Reviewed, findings fixed, pushed |
+| 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
+| 7 Skill in skills-minecraft | Written, on the branch `feature/game-bridge` there. A try by a fresh agent is next |
 | 8 Twelve-game test | 8a written |
 
 ## Step 4: compare with today's method
@@ -28,7 +28,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 5c `mc_call` in the agent, with the allow-list
 - [x] 5d Both in the server
 - [x] 5e Real session on 1.20.4 with the test mod in `testbeds/fabric-1.20.4`: every case of the plan gave the planned answer
-- [ ] 5f `results/step-5.md`, review, fixes, push
+- [x] 5f `results/step-5.md`, review, fixes, push (together with step 6)
 
 ## Step 6: other versions
 
@@ -38,7 +38,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 6d 26.4.1 Fabric: real session with every tool passes, with typing, scrolling and Shift-click through SDL. Found and fixed: `after` of `mc_use` was read before the wait
 - [x] 6e 1.12.2 Forge: names, real session with every tool passes. The agent opens the test world itself there
 - [x] `tools/full_session.py`: one session with every tool, passed on all five versions in one run; they are now "supported"
-- [ ] 6f `results/step-6.md`, review, fixes, push. Two fresh reviewers read steps 5, 6 and 8a. To fix, each with a test first:
+- [x] 6f `results/step-6.md`, review, fixes, push. Two fresh reviewers read steps 5, 6 and 8a. Fixed, each with a test first:
   - Agent
     - [x] A1 1.12.2: handing over work waits for the task before it, so a second call behind a slow one freezes the client
     - [x] A2 Shift stays down if a click is prepared too late
@@ -49,18 +49,18 @@ What is done, and what comes next. Whoever continues starts here, then reads the
     - [x] A7 A result that can't be read hides that the call worked
     - [x] A8 `open_world` checks in one task and opens in another
   - Server
-    - [ ] B1 `--max-games`: slots of a killed server come free while its other games still run
-    - [ ] B2 `without_gradle` and `copy` don't notice that the profile now means another project or version
-    - [ ] B3 JVM arguments given for one start change the recorded command
-    - [ ] B4 `full_session.py` has no successful `mc_call`
-    - [ ] B5 Its checks of `mc_read_chat`, holding a key and the picture can pass by accident
-    - [ ] B6 A copy leaves out folders named `logs`, `backups` and so on at any depth
-    - [ ] B7 A start can't be cancelled while a run folder is copied
-    - [ ] B8 Two misleading messages
+    - [x] B1 `--max-games`: slots of a killed server come free while its other games still run
+    - [x] B2 `without_gradle` and `copy` don't notice that the profile now means another project or version
+    - [x] B3 JVM arguments given for one start change the recorded command
+    - [x] B4 `full_session.py` has no successful `mc_call`
+    - [x] B5 Its checks of `mc_read_chat`, holding a key and the picture can pass by accident
+    - [x] B6 A copy leaves out folders named `logs`, `backups` and so on at any depth
+    - [x] B7 A start can't be cancelled while a run folder is copied
+    - [x] B8 Two misleading messages
 
 ## Step 7: skill
 
-- [ ] 7a Skill text and KubeJS test guide, on a branch of skills-minecraft
+- [x] 7a Skill text and KubeJS test guide, on a branch of skills-minecraft
 - [ ] 7b The repo's own checks, and a try by a fresh agent
 - [ ] 7c Review, fixes, push the branch
 

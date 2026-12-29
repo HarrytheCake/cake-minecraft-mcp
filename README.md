@@ -65,7 +65,7 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 
 ## Test a version
 
-One full session with every tool, about a minute for each game. The profiles need a `world`:
+One full session with every tool, about a minute for each game. The profiles need a `world`, and the loader's package in `allowed_calls`; the script says which:
 
 ```
 uv run --project server python tools/full_session.py <profile> [<profile> ...]
