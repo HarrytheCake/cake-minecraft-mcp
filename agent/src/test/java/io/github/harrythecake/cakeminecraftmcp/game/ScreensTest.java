@@ -236,6 +236,15 @@ class ScreensTest {
 	}
 
 	@Test
+	void anOlderListKnowsItsOwnArea() throws Exception {
+		WorldList list = screen.add(new WorldList(1000));
+		list.y1 = 100;
+		Screens old = new Screens(new Game(Names.load("1.20.1", "mojang"), client));
+		assertEquals("[, World 0, World 1]", ((List<?>) ((Map<?, ?>) Json.parse(Json.write(old.read()))).get("widgets")).stream()
+				.map(w -> ((Map<?, ?>) w).get("text")).collect(Collectors.toList()).toString());
+	}
+
+	@Test
 	void rowsWithButtonsShowThoseInstead() throws Exception {
 		KeyList list = screen.add(new KeyList());
 		for (int i = 0; i < 5; i++) {

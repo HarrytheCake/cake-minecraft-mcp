@@ -1,4 +1,5 @@
 """The real launcher, Gradle, init script and agent with a stand-in game. Needs: gradlew :agent:shadowJar :agent:testClasses"""
+import json
 import os
 import shutil
 import threading
@@ -51,6 +52,13 @@ def start(tmp_path):
     (project / 'src/main/java/Own.java').write_text(OWN)
     (project / 'build.gradle').write_text(f"""
 plugins {{ id 'java' }}
+abstract class LateRun extends JavaExec {{ // like ModDevGradle: its own arguments come at the last moment
+    void exec() {{
+        args 'late'
+        jvmArgs '-Dmymod.text=late'
+        super.exec()
+    }}
+}}
 ['loading', 'failing', 'showing'].each {{ name ->
     tasks.register(name, JavaExec) {{
         classpath = sourceSets.main.runtimeClasspath
@@ -59,8 +67,14 @@ plugins {{ id 'java' }}
         workingDir = file('run')
     }}
 }}
+tasks.register('lateShowing', LateRun) {{
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'Own'
+    args 'showing'
+    workingDir = file('run')
+}}
 tasks.register('runClient', JavaExec) {{
-    classpath = files('{CLASSES.as_posix()}')
+    classpath = files('{CLASSES.as_posix()}', 'never-there')  // like the class folder of a project without code
     mainClass = 'net.minecraft.client.FakeMain'
     workingDir = file('run')
 }}
@@ -97,7 +111,16 @@ def test_arguments_arrive_unchanged(start, tmp_path, text):
         start(task=':showing', open_world=True, jvm_args=[f'-Dmymod.text={text}'])
     assert e.value.code == 'GAME_ENDED_EARLY', e.value
     seen = (tmp_path / 'A(1)/run/arguments').read_text(encoding='utf-8').splitlines()
-    assert seen == ['--quickPlaySingleplayer', WORLD, 'showing', text]  # the task's own argument is still there
+    assert seen == ['showing', '--quickPlaySingleplayer', WORLD, text]  # the task's own argument is still there
+
+
+def test_ours_come_after_those_a_plugin_adds_late(start, tmp_path):
+    with pytest.raises(BridgeError, match='GAME_ENDED_EARLY'):
+        start(task=':lateShowing', open_world=True, jvm_args=['-Dmymod.text=mine'])
+    seen = (tmp_path / 'A(1)/run/arguments').read_text(encoding='utf-8').splitlines()
+    assert seen == ['showing', 'late', '--quickPlaySingleplayer', WORLD, 'mine']
+    record = json.loads((tmp_path / 'home/commands/real.json').read_text(encoding='utf-8'))
+    assert record['main_args'] == ['showing', 'late', '--quickPlaySingleplayer', WORLD]
 
 
 def test_a_version_without_names(start):

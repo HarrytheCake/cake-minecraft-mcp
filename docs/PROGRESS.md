@@ -27,13 +27,13 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 5b `mc_use` in the agent
 - [x] 5c `mc_call` in the agent, with the allow-list
 - [x] 5d Both in the server
-- [ ] 5e Real session on 1.20.4: the test mod builds; the session waits until 6 GB of memory are free (28 December, the PC was in use). Step 6a goes on meanwhile
+- [x] 5e Real session on 1.20.4 with the test mod in `testbeds/fabric-1.20.4`: every case of the plan gave the planned answer
 - [ ] 5f `results/step-5.md`, review, fixes, push
 
 ## Step 6: other versions
 
 - [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names. 1.12.2 has them too since then, with its own way to read screens; tested only with stand-ins so far
-- [ ] 6b 1.20.1 Forge: names, real session, KubeJS check
+- [x] 6b 1.20.1 Forge: real session with every tool and the KubeJS check pass (`testbeds/kubejs-1.20.1`). Found and fixed: names of mods, lists before 1.20.3, arguments ModDevGradle adds late
 - [ ] 6c 1.21.1 NeoForge: names, real session, KubeJS check
 - [ ] 6d 26.4.1 Fabric: names, real session
 - [ ] 6e 1.12.2 Forge: names, real session
@@ -47,7 +47,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 ## Step 8: twelve games
 
-- [ ] 8a Direct start without Gradle
+- [x] 8a Direct start without Gradle, run folders of their own, more than two games (`--max-games`). Tried on 1.20.4 Fabric and 1.20.1 Forge
 - [ ] 8b Memory needed for each game; settings for small games
 - [ ] 8c 2, 4, 8, then 12 games, each with its own test; stop early if memory gets low
 - [ ] 8d `results/step-8.md`, review, fixes, push

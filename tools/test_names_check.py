@@ -124,6 +124,14 @@ def test_what_does_not_fit(key, value, why):
     assert found.get(key if key != 'screenshot.args' else 'screenshot.method') == why, found
 
 
+def test_a_list_that_is_no_widget_needs_its_own_area():
+    names = FILE | {'widget.class': 'net.game.A', 'list.class': 'net.game.B$In'}
+    assert nc.check(names, GAME) == {}
+    names['list.class'] = 'net.Screen'
+    assert 'list.left' in nc.check(names, GAME)
+    assert nc.check(names | {'list.left': 'x0'}, GAME) == {'list.left': 'net.Screen has no x0'}
+
+
 def test_a_missing_class_is_told_once():
     found = nc.check(FILE | {'client.class': 'net.Gone'}, GAME)
     assert list(found) == ['client.class']

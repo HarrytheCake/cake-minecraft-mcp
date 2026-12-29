@@ -3,7 +3,7 @@ package net.minecraftforge.fml;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Stand-in for the loader's list. A version is an object there. */
+/** Stand-in for the loader's list. A version is an object there, known by an interface. */
 public class ModList {
 	private static final ModList INSTANCE = new ModList();
 	private final List<Info> mods = new ArrayList<>();
@@ -23,18 +23,18 @@ public class ModList {
 
 	static class Info {
 		private final String id;
-		private final StringBuilder version;
+		private final Comparable<String> version;
 
 		Info(String id, String version) {
 			this.id = id;
-			this.version = new StringBuilder(version);
+			this.version = version;
 		}
 
 		public String getModId() {
 			return id;
 		}
 
-		public StringBuilder getVersion() {
+		public Comparable<String> getVersion() {
 			return version;
 		}
 	}

@@ -6,10 +6,11 @@ gradle.allprojects { p ->
 		if (!(t instanceof JavaExec)) {
 			throw new GradleException("The bridge can't start ${t.path}: it isn't a JavaExec task. Use the task that starts the client.")
 		}
-		t.jvmArgs("-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString())
+		def agent = "-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString()
 		def run = new groovy.json.JsonSlurper().parseText(System.getenv('CAKE_MINECRAFT_MCP_RUN'))
-		t.jvmArgs(run.jvm_args)
-		t.args(run.args)
+		// Providers come after jvmArgs and args, so also after what a plugin adds at the last moment
+		t.jvmArgumentProviders.add({ [agent] + run.jvm_args } as CommandLineArgumentProvider)
+		t.argumentProviders.add({ run.args } as CommandLineArgumentProvider)
 		// For later starts without Gradle. After the game, because some plugins set arguments only just before it.
 		t.doLast { task ->
 			def before = System.getenv()
@@ -19,10 +20,10 @@ gradle.allprojects { p ->
 			part.setText(groovy.json.JsonOutput.toJson([
 				task: task.path, folder: System.getenv('CAKE_MINECRAFT_MCP_RUN_DIR'),
 				java: (task.javaLauncher.orNull?.executablePath ?: task.executable).toString(), java_args: task.allJvmArgs.collect { it.toString() },
-				class_path: task.classpath.asPath, main: task.mainClass.get(), main_args: task.args.collect { it.toString() },
+				class_path: task.classpath.files.findAll { it.exists() }.join(File.pathSeparator), main: task.mainClass.get(),
+				main_args: (task.args + task.argumentProviders.collectMany { it.asArguments() }).collect { it.toString() },
 				environment: task.environment.collectEntries { k, v -> [k, v.toString()] }.findAll { k, v -> before[k] != v },
-				own_agent: "-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString(),
-				own_java_args: run.jvm_args, own_main_args: run.args]), 'UTF-8')
+				own_agent: agent, own_java_args: run.jvm_args, own_main_args: run.args]), 'UTF-8')
 			java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 		}
 	}

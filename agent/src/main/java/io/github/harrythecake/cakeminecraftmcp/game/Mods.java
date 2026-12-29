@@ -14,8 +14,8 @@ final class Mods {
 	/** The class, the path to its list, the path to a mod's id and to its version. */
 	private static final String[][] LOADERS = {
 			{"net.fabricmc.loader.api.FabricLoader", "getInstance().getAllMods()", "getMetadata().getId()", "getMetadata().getVersion().getFriendlyString()"},
-			{"net.neoforged.fml.ModList", "get().getMods()", "getModId()", "getVersion().toString()"},
-			{"net.minecraftforge.fml.ModList", "get().getMods()", "getModId()", "getVersion().toString()"},
+			{"net.neoforged.fml.ModList", "get().getMods()", "getModId()", "getVersion()"},
+			{"net.minecraftforge.fml.ModList", "get().getMods()", "getModId()", "getVersion()"},
 			{"net.minecraftforge.fml.common.Loader", "instance().getActiveModList()", "getModId()", "getVersion()"},
 	};
 	private Class<?> type;

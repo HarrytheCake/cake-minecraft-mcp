@@ -10,10 +10,19 @@ public abstract class AbstractSelectionList<E extends AbstractSelectionList.Entr
 	protected final int itemHeight;
 	private final List<E> children = new ArrayList<>();
 	public double scroll;
+	/** Until 1.20.2, when a list was no widget. */
+	public int x0;
+	public int y0;
+	public int x1;
+	public int y1;
 
 	protected AbstractSelectionList(int x, int y, int width, int height, int itemHeight) {
 		super(x, y, width, height, Component.literal(""));
 		this.itemHeight = itemHeight;
+		x0 = x;
+		y0 = y;
+		x1 = x + width;
+		y1 = y + height;
 	}
 
 	@Override

@@ -113,9 +113,10 @@ final class ScreenReader {
 		check(game, "container.children", "widget.text", "widget.x", "widget.y", "widget.width", "widget.height", "widget.active",
 				"widget.visible", "textbox.value", "list.row_width", "inventory.left",
 				"inventory.top", "inventory.slots", "slot.x", "slot.y", "slot.active", "slot.empty", "slot.item", "slot.name", "slot.count");
+		if (names.has("list.left") || !game.type("widget.class").isAssignableFrom(game.type("list.class"))) check(game, "list.left", "list.top", "list.right", "list.bottom");
 		if (usesFields(names)) {
-			check(game, "textbox.x", "textbox.y", "textbox.width", "textbox.height", "textbox.active", "textbox.visible", "list.size", "list.left",
-					"list.top", "list.right", "list.bottom", "list.scroll", "list.header", "list.row_height");
+			check(game, "textbox.x", "textbox.y", "textbox.width", "textbox.height", "textbox.active", "textbox.visible", "list.size",
+					"list.scroll", "list.header", "list.row_height");
 			names.checkCall(game.type("list.class"), "list.entry", int.class);
 			return;
 		}
@@ -202,6 +203,11 @@ final class ScreenReader {
 		return new Area(x, y, x + number(type, child, group + ".width"), y + number(type, child, group + ".height"));
 	}
 
+	/** Until 1.20.2, where a list is no widget. */
+	private Area areaOfList(Object parent) {
+		return new Area(number(list, parent, "list.left"), number(list, parent, "list.top"), number(list, parent, "list.right"), number(list, parent, "list.bottom"));
+	}
+
 	/** The values in the object's own fields, up to this class. */
 	private static List<Object> fieldsOf(Object thing, Class<?> end) {
 		List<Object> values = new ArrayList<>();
@@ -225,15 +231,13 @@ final class ScreenReader {
 	/** The rows of 1.12.2. Those with buttons or text boxes show these instead. */
 	private void oldRows(Object parent, Area visible) {
 		if (!seen.add(parent)) return;
-		int left = number(list, parent, "list.left");
-		int top = number(list, parent, "list.top");
-		int right = number(list, parent, "list.right");
-		Area shown = new Area(left, top, right, number(list, parent, "list.bottom")).and(visible);
+		Area all = areaOfList(parent);
+		Area shown = all.and(visible);
 		if (shown.isEmpty()) return;
 		int width = number(list, parent, "list.row_width");
 		int height = number(list, parent, "list.row_height");
-		int rowLeft = left + (right - left) / 2 - width / 2 + 2;
-		int first = top + 4 - number(list, parent, "list.scroll") + number(list, parent, "list.header");
+		int rowLeft = all.left + (all.right - all.left) / 2 - width / 2 + 2;
+		int first = all.top + 4 - number(list, parent, "list.scroll") + number(list, parent, "list.header");
 		int size = number(list, parent, "list.size");
 		for (int i = Math.max(0, (shown.top - first) / height); i < size && first + i * height < shown.bottom; i++) {
 			Area area = new Area(rowLeft, first + i * height, rowLeft + width, first + i * height + height - 4);
@@ -268,7 +272,7 @@ final class ScreenReader {
 
 	/** Only the rows that show: the buttons in the others keep an old position, or none. */
 	private void rows(Object parent, Area visible, int depth) {
-		Area shown = areaOf(parent).and(visible);
+		Area shown = (names.has("list.left") ? areaOfList(parent) : areaOf(parent)).and(visible);
 		if (shown.isEmpty()) return;
 		int left = number(list, parent, "list.row_left");
 		int right = left + number(list, parent, "list.row_width");

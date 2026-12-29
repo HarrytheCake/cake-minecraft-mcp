@@ -271,6 +271,9 @@ def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
             first = [k for k in missing if k in CLASSES and str(e) == missing[k]]
             if not first:
                 missing[key] = str(e)
+    if not {'list.class', 'widget.class'} & set(missing) and {'list.class', 'widget.class'} <= set(names) and 'list.left' not in names:
+        if names['widget.class'] not in checker.family(names['list.class']):
+            missing['list.left'] = f'{names["list.class"]} is no widget, so its own area is needed'
     return missing
 
 

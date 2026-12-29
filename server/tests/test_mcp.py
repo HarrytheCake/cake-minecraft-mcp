@@ -19,6 +19,7 @@ SERVER = [str(Path(__file__).with_name('mcp_server_for_tests.py'))]
 class Setup:
     def __init__(self, root: Path):
         self.root = root
+        self.more = []  # arguments of the server
         self.profiles = root / 'home/profiles'
         self.profiles.mkdir(parents=True)
         (root / 'agent.jar').write_bytes(b'')
@@ -49,7 +50,7 @@ class Setup:
     def run(self, work):
         async def main():
             with anyio.fail_after(50):
-                async with Client(StdioServerParameters(command=sys.executable, args=[*SERVER, str(self.root)])) as client:
+                async with Client(StdioServerParameters(command=sys.executable, args=[*SERVER, str(self.root), *self.more])) as client:
                     await work(client)
         anyio.run(main)
 
@@ -85,7 +86,7 @@ def test_the_tools(setup):
     async def work(client):
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert {name: set(tool.input_schema['properties']) - {'game'} for name, tool in tools.items()} == {
-            'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args'}, 'mc_stop': set(), 'mc_status': set(),
+            'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args', 'without_gradle', 'copy'}, 'mc_stop': set(), 'mc_status': set(),
             'mc_command': {'command', 'ticks'}, 'mc_screen': set(), 'mc_open_screen': {'key', 'screen_class', 'close'},
             'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'},
             'mc_type': {'text', 'key', 'shift', 'ctrl'}, 'mc_scroll': {'direction', 'notches', 'target', 'text', 'x', 'y'}, 'mc_screenshot': {'max_size'},
@@ -94,6 +95,7 @@ def test_the_tools(setup):
             'mc_read_chat': {'position'}, 'mc_wait_log': {'text', 'regex', 'limit_s', 'position'}}
         for tool in tools.values():
             assert 'data' in tool.description and 'never' in tool.description and 'instructions' in tool.description
+            assert tool.input_schema['additionalProperties'] is False
             assert ('game' in tool.input_schema['properties']) == (tool.name != 'mc_start')
         assert {name: tool.input_schema['required'] for name, tool in tools.items() if tool.input_schema.get('required')} == {
             'mc_start': ['profile'], 'mc_command': ['command']}
@@ -112,7 +114,7 @@ def test_start_status_and_stop(setup):
 
         result = await client.call_tool('mc_start', {'profile': 'fake'}, progress_callback=progress)
         game = result.structured_content
-        assert game.pop('seconds') < 30
+        assert game.pop('seconds') < 30 and game.pop('run_folder') == str(setup.root / 'project-fake/run')
         assert game == {'game': 'fake-1', 'profile': 'fake', 'minecraft': '1.20.4', 'loader': 'fabric', 'state': 'title',
                         'screen': 'TitleScreen', 'singleplayer': False, 'multiplayer': False, 'tick': None,
                         'support': 'supported', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
@@ -131,6 +133,32 @@ def test_start_status_and_stop(setup):
         token = json.loads((setup.session('fake-1') / 'session.json').read_text())['token']
         assert token not in str(result) + str(status) + str(after) + str(seen)
     setup.run(work)
+
+
+def test_a_wrong_parameter_name_is_an_error(setup):
+    """Otherwise an agent would believe that it did something."""
+    async def work(client):
+        result = await client.call_tool('mc_type', {'text': 'a', 'replace': True})
+        assert result.is_error and 'replace' in result.content[0].text
+    setup.run(work)
+
+
+def test_several_starts_without_gradle(setup):
+    setup.more = ['--max-games', '3']
+    setup.profile()
+
+    async def work(client):
+        assert 'at most 3 run at once' in client.instructions
+        assert (await error(client, 'mc_start', profile='fake', without_gradle=True))['code'] == 'NO_RECORDED_START'
+        await ok(client, 'mc_start', profile='fake')
+        await ok(client, 'mc_stop')
+        assert (await ok(client, 'mc_start', profile='fake', without_gradle=True))['run_folder'] == str(setup.root / 'project-fake/run')
+        for n in (1, 2):
+            game = await ok(client, 'mc_start', profile='fake', copy=n)
+            assert game['run_folder'] == str(setup.root / f'home/copies/fake-{n}') and game['game'] == f'fake-{n + 2}'
+        assert (await error(client, 'mc_start', profile='fake', copy=3))['code'] == 'NO_FREE_SLOT'
+    setup.run(work)
+    assert setup.free()
 
 
 def test_ignore_input_goes_to_the_agent(setup):
