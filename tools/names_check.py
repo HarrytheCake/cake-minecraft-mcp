@@ -34,6 +34,12 @@ PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int',
 CLASSES = {'client.class', 'client.gui_class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class',
            'hit.entity_class', 'pos.class', 'level.class', 'server.class', 'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
 CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
+# Screens the bridge must not touch: servers, Realms, friends, and what can change the author's worlds. The agent only knows
+# those in its lists, so a new one of the game has to be noticed here.
+SENSITIVE = re.compile(r'com\.mojang\.realmsclient\..*Screen|net\.minecraft\.client\.gui\.(?:screens\.(?:(?:multiplayer|friends)\.\w+Screen'
+                       r'|\w*(?:Join|Edit|Manage)Server\w*Screen|dialog\.DialogScreen|worldselection\.(?:Select|Create|Edit|Optimize)World\w*Screen'
+                       r'|ConfirmScreen|\w*(?:BackupConfirm|DatapackLoadFailure|RecoverWorldData|FileFixerAborted)\w*Screen)'
+                       r'|Gui(?:Multiplayer|ScreenServerList|ScreenAddServer|ScreenRealmsProxy|WorldSelection|CreateWorld|WorldEdit|YesNo))')
 WORDS = {'screenshot.args', 'connection.command_prefix'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
 CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'client.open_world': ['java.lang.String', 'java.lang.String', 'null'], 'connection.command': ['java.lang.String'],
@@ -251,7 +257,10 @@ class Checker:
             self.a_class(value)
         elif key in CLASS_LISTS:
             for one in value.split(','):
-                self.a_class(one.strip())
+                if not one.strip().endswith('.'):
+                    self.a_class(one.strip())
+                elif not any(name.startswith(one.strip()) for name in self.game):
+                    raise Missing(f'there is no class in {one.strip()}')
         elif key in CALLS:
             self.call(self.start(key), value, [self.of_type(a) for a in CALLS[key]])
         elif key == 'screenshot.method':
@@ -260,6 +269,12 @@ class Checker:
             self.end(self.start(key), value)
         elif key not in WORDS:
             sys.exit(f"The names check doesn't know {key}. Add it to tools/names_check.py.")
+
+
+def unguarded(names: dict[str, str], game: dict[str, Class]) -> list[str]:
+    listed = [one.strip() for key in CLASS_LISTS if key in names for one in names[key].split(',')]
+    return sorted(name for name in game if '$' not in name and SENSITIVE.fullmatch(name)
+                  and not any(name.startswith(one) if one.endswith('.') else name == one for one in listed))
 
 
 def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
@@ -275,6 +290,8 @@ def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
     if not {'list.class', 'widget.class'} & set(missing) and {'list.class', 'widget.class'} <= set(names) and 'list.left' not in names:
         if names['widget.class'] not in checker.family(names['list.class']):
             missing['list.left'] = f'{names["list.class"]} is no widget, so its own area is needed'
+    if screens := unguarded(names, game):
+        missing['screens to refuse'] = 'in no list: ' + ', '.join(screens)
     return missing
 
 

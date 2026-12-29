@@ -8,6 +8,8 @@ import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /** The operations window, click, scroll and type. */
@@ -192,10 +194,12 @@ public final class ClickOperations {
 	 */
 	private Map<String, Object> send(String what, int modifiers, Supplier<Runnable> preparation) throws InterruptedException {
 		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("before", game.change(() -> {
+		AtomicBoolean gaveUp = new AtomicBoolean();
+		Callable<Map<String, Object>> sending = () -> {
 			game.refuseWhileLoading();
 			Runnable input = preparation.get();
 			Map<String, Object> before = game.statusNow();
+			if (gaveUp.get()) return null;
 			boolean readLater = false;
 			try {
 				input.run();
@@ -206,7 +210,19 @@ public final class ClickOperations {
 				screens.changed();
 			}
 			return before;
-		}));
+		};
+		try {
+			result.put("before", game.change(sending));
+		} catch (BridgeError e) {
+			if ("GAME_NOT_RESPONDING".equals(e.code())) {
+				gaveUp.set(true);
+				if (modifiers != 0) game.later(() -> { // it may have been sent just before
+					if (clicker.pending()) clicker.cancel();
+					clicker.release();
+				});
+			}
+			throw e;
+		}
 		// 1.12 reads the mouse 20 times a second, SDL once a frame: wait for that, then one more turn
 		long end = System.nanoTime() + readLimitMs * 1_000_000;
 		boolean settled = false;

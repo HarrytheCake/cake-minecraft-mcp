@@ -35,9 +35,15 @@ class ClickOperationsTest {
 		int cancelled;
 		String last;
 		int held;
+		int slowSizeMs;
 
 		@Override
 		public int[] windowSize() {
+			try {
+				Thread.sleep(slowSizeMs);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
 			return size;
 		}
 
@@ -289,6 +295,19 @@ class ClickOperationsTest {
 	}
 
 	volatile int heldWhenRead;
+
+	/** The preparation can finish after the time limit. Then nobody waits for the click any more, and Shift must not stay down. */
+	@Test
+	void aClickThatIsPreparedTooLateIsNotSent() throws Exception {
+		clicker.read = false;
+		clicker.slowSizeMs = 700;
+		add(new Game(Names.load("1.20.4", "mojang"), client, 300L));
+		assertEquals("GAME_NOT_RESPONDING", codeOf("click", "x", 1.0, "y", 1.0, "shift", true));
+		clicker.slowSizeMs = 0;
+		Thread.sleep(700);
+		assertEquals(0, clicker.held);
+		assertEquals(0, clicker.clicks);
+	}
 
 	/** A connection can't be taken back, and only the author may use one. */
 	@Test

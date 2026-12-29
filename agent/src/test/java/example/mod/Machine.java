@@ -79,6 +79,21 @@ public class Machine extends BlockEntity implements Named {
 		return Collections.singletonMap("a", Arrays.asList(1, 2));
 	}
 
+	/** As if another thread changed it meanwhile. */
+	static List<Integer> changing() {
+		return new java.util.AbstractList<Integer>() {
+			@Override
+			public Integer get(int index) {
+				throw new java.util.ConcurrentModificationException();
+			}
+
+			@Override
+			public int size() {
+				return 3;
+			}
+		};
+	}
+
 	static String longText() {
 		return String.join("", Collections.nCopies(3000, "x"));
 	}

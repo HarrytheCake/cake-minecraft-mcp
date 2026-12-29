@@ -210,7 +210,7 @@ class GameTest {
 			Names names = Names.load(version, old ? "mcp" : "mojang");
 			String all = names.get("client.world_screens") + "," + names.get("client.world_questions") + ",";
 			for (String part : old ? new String[] {".GuiWorldSelection", ".GuiCreateWorld", ".GuiWorldEdit", ".GuiYesNo"}
-					: new String[] {".SelectWorldScreen", ".CreateWorldScreen", ".EditWorldScreen", ".OptimizeWorldScreen", ".RealmsMainScreen",
+					: new String[] {".SelectWorldScreen", ".CreateWorldScreen", ".EditWorldScreen", ".OptimizeWorldScreen",
 							".ConfirmScreen", ".BackupConfirmScreen", ".DatapackLoadFailureScreen"}) {
 				assertTrue(all.contains(part + ","), version + part);
 			}
@@ -224,10 +224,23 @@ class GameTest {
 			boolean old = version.equals("1.12.2");
 			String all = Names.load(version, old ? "mcp" : "mojang").get("client.join_screens") + ",";
 			for (String part : old ? new String[] {".GuiMultiplayer", ".GuiScreenServerList", ".GuiScreenAddServer"}
-					: new String[] {".JoinMultiplayerScreen", ".DirectJoinServerScreen", version.equals("26.4.1") ? ".ManageServerScreen" : ".EditServerScreen", ".SafetyScreen"}) {
+					: new String[] {".DirectJoinServerScreen", version.equals("26.4.1") ? ".ManageServerScreen" : ".EditServerScreen"}) {
 				assertTrue(all.contains(part + ","), version + part);
 			}
+			assertTrue(all.contains(old ? ".GuiScreenRealmsProxy," : "com.mojang.realmsclient.,"), version);
+			assertTrue(old || all.contains("net.minecraft.client.gui.screens.multiplayer.,"), version);
+			assertEquals(version.equals("26.4.1"), all.contains("net.minecraft.client.gui.screens.friends.,"), version);
 		}
+		assertTrue(Names.load("26.4.1", "mojang").get("client.server_screens").contains("dialog.DialogScreen"));
+	}
+
+	/** An entry with a dot at its end stands for the whole package. */
+	@Test
+	void aListCanNameAPackage() {
+		client.screen = new net.minecraft.client.gui.screens.DirectJoinServerScreen();
+		assertEquals("MULTIPLAYER_REFUSED", changing(with("client.join_screens", "a.B,net.minecraft.client.gui.screens.")));
+		assertEquals("ok", changing(with("client.join_screens", "a.B,net.minecraft.client.gui.screen.")));
+		assertEquals("ok", changing(with("client.join_screens", "net.minecraft.client.gui.screens")));
 	}
 
 	@Test

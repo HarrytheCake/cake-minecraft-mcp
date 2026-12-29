@@ -158,6 +158,18 @@ class CallTest {
 		assertEquals(Other.touched() + 1, value("class", "example.mod2.Other", "method", "touch"));
 	}
 
+	/** The method of an allowed class can lead to code of one that isn't, through the compiler's own second method. */
+	@Test
+	void aMethodThatAnotherClassOverridesBelongsToThatClass() throws Exception {
+		int touched = Other.touched();
+		for (String method : new String[] {"handle", "handle(java.lang.Object)", "handle(java.lang.String)"}) {
+			String code = code("class", "example.mod.Handler", "method", method, "args", Collections.singletonList("a"), "on", on("field", "OF_ANOTHER_MOD"));
+			assertTrue(code.equals("CALLS_NOT_ALLOWED") || code.equals("NO_SUCH_METHOD"), method + ": " + code);
+		}
+		assertEquals(touched, Other.touched());
+		assertEquals("own a", value("class", "example.mod.Handler", "method", "handle", "args", Collections.singletonList("a"), "on", on("field", "OWN")));
+	}
+
 	/** Those the compiler makes have other names on every build. */
 	@Test
 	void noMethodsOfTheCompiler() {
@@ -219,6 +231,7 @@ class CallTest {
 		assertEquals(2001, ((String) call("longText")).length());
 		assertEquals("NaN", call("notANumber"));
 		assertTrue(((String) call("unprintable")).contains("IllegalStateException"));
+		assertTrue(call("changing").toString().contains("the call worked"));
 	}
 
 	@Test

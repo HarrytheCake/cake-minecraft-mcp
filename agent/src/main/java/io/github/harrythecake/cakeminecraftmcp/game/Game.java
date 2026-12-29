@@ -7,14 +7,12 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** The running game, reached through a names file. */
@@ -31,6 +29,9 @@ public final class Game {
 	private final Method run;
 	private final long limitMs;
 	private final boolean allowOtherWorlds;
+	private final HandOver handOver = new HandOver();
+	/** Known once the first work has run. */
+	private volatile Thread mainThread;
 	private final Map<String, Runnable> needs = new LinkedHashMap<>();
 	/** Operation → why it can't work on this version. Main thread only; null until the first question. */
 	private Map<String, String> missing;
@@ -83,35 +84,35 @@ public final class Game {
 	private <T> T onMainThread(Callable<T> work, long repeatMs) {
 		boolean[] began = {false};
 		FutureTask<T> task = new FutureTask<>(() -> {
+			mainThread = Thread.currentThread();
 			synchronized (began) {
 				began[0] = true;
 			}
 			return work.call();
 		});
-		long end = System.nanoTime() + limitMs * 1_000_000;
 		try {
-			while (true) {
-				run.invoke(client, task); // a FutureTask runs only the first time
-				long leftMs = Math.max(0, (end - System.nanoTime()) / 1_000_000);
-				try {
-					return task.get(Math.min(repeatMs, leftMs), TimeUnit.MILLISECONDS);
-				} catch (TimeoutException e) {
-					if (leftMs > repeatMs) continue;
-					task.cancel(false);
-					synchronized (began) {
-						throw new BridgeError("GAME_NOT_RESPONDING", began[0]
-								? "The game's main thread began this but didn't finish within " + limitMs + " ms. It may still happen, so look before you repeat it."
-								: "The game's main thread didn't answer within " + limitMs + " ms. It may be loading or frozen.");
-					}
-				}
+			return handOver.run(task, () -> {
+				give(task);
+				return null;
+			}, limitMs, repeatMs);
+		} catch (TimeoutException e) {
+			synchronized (began) {
+				throw new BridgeError("GAME_NOT_RESPONDING", began[0]
+						? "The game's main thread began this but didn't finish within " + limitMs + " ms. It may still happen, so look before you repeat it."
+						: "The game's main thread didn't answer within " + limitMs + " ms. It may be loading or frozen.");
 			}
-		} catch (ExecutionException | InvocationTargetException e) {
+		} catch (ExecutionException e) {
+			throw Names.unchecked(e.getCause());
+		}
+	}
+
+	private void give(Runnable work) {
+		try {
+			run.invoke(client, work);
+		} catch (InvocationTargetException e) {
 			throw Names.unchecked(e.getCause());
 		} catch (IllegalAccessException e) {
 			throw new IllegalStateException(e);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new BridgeError("GAME_NOT_RESPONDING", "The bridge is closing.");
 		}
 	}
 
@@ -121,13 +122,17 @@ public final class Game {
 	 */
 	public <T> T act(Callable<T> work) {
 		return onMainThread(() -> {
-			Boolean multiplayer = multiplayer();
-			if (multiplayer == null) {
-				throw new BridgeError("MULTIPLAYER_REFUSED", "The bridge can't tell whether this is a multiplayer world, so it does nothing here.");
-			}
-			if (multiplayer) throw new BridgeError("MULTIPLAYER_REFUSED", "The game is on a multiplayer server. The bridge only acts in singleplayer.");
+			refuseMultiplayer();
 			return work.call();
 		}, limitMs);
+	}
+
+	private void refuseMultiplayer() {
+		Boolean multiplayer = multiplayer();
+		if (multiplayer == null) {
+			throw new BridgeError("MULTIPLAYER_REFUSED", "The bridge can't tell whether this is a multiplayer world, so it does nothing here.");
+		}
+		if (multiplayer) throw new BridgeError("MULTIPLAYER_REFUSED", "The game is on a multiplayer server. The bridge only acts in singleplayer.");
 	}
 
 	/**
@@ -137,7 +142,7 @@ public final class Game {
 	public <T> T change(Callable<T> work) {
 		return act(() -> {
 			if (shows("client.join_screens")) {
-				throw new BridgeError("MULTIPLAYER_REFUSED", "This screen leads onto a server, and the bridge only acts in singleplayer. mc_open_screen with close leaves it.");
+				throw new BridgeError("MULTIPLAYER_REFUSED", "This screen is about servers or other players, and the bridge only acts in singleplayer. mc_open_screen with close leaves it.");
 			}
 			if (!allowOtherWorlds) refuseOtherWorlds();
 			return work.call();
@@ -167,13 +172,26 @@ public final class Game {
 	/** For versions that can't start with a world: opens the bridge's copy, and no other. Doesn't wait until it's open. */
 	public void openWorld() {
 		act(() -> {
-			if (names.follow(client, "client.level") != null || (Boolean) names.follow(client, "client.singleplayer")) {
-				throw new BridgeError("WORLD_OPEN", "A world is open already.");
-			}
-			if (!MARKER.isFile()) throw new BridgeError("OTHER_WORLD", "There is no copy of a template world.");
+			refuseOpenWorld();
 			return null;
 		});
-		later(() -> names.call(client.getClass(), client, "client.open_world", OUR_WORLD, OUR_WORLD, null));
+		later(() -> {
+			try { // again, because the author or another request may have opened one meanwhile
+				refuseMultiplayer();
+				refuseOpenWorld();
+			} catch (BridgeError e) {
+				Log.line("the test world isn't opened: " + e.getMessage());
+				return;
+			}
+			names.call(client.getClass(), client, "client.open_world", OUR_WORLD, OUR_WORLD, null);
+		});
+	}
+
+	private void refuseOpenWorld() {
+		if (names.follow(client, "client.level") != null || (Boolean) names.follow(client, "client.singleplayer")) {
+			throw new BridgeError("WORLD_OPEN", "A world is open already.");
+		}
+		if (!MARKER.isFile()) throw new BridgeError("OTHER_WORLD", "There is no copy of a template world.");
 	}
 
 	void checkOpenWorld() {
@@ -187,13 +205,8 @@ public final class Game {
 
 	/** Runs the work after everything the main thread already has to do. Doesn't wait, and is never cancelled. */
 	public void later(Runnable work) {
-		try {
-			run.invoke(client, work);
-		} catch (InvocationTargetException e) {
-			throw Names.unchecked(e.getCause());
-		} catch (IllegalAccessException e) {
-			throw new IllegalStateException(e);
-		}
+		if (Thread.currentThread() == mainThread) give(work);
+		else handOver.later(() -> give(work));
 	}
 
 	/** The class of the game stored under the key. Loads it, but runs nothing of it. */
@@ -342,11 +355,14 @@ public final class Game {
 		return names.has(key) && isOneOf(screen(), key);
 	}
 
+	/** Also if it inherits from one. An entry with a dot at its end stands for all classes of that package. */
 	private boolean isOneOf(Object screen, String key) {
 		if (screen == null || !names.has(key)) return false;
-		List<String> classes = Arrays.asList(names.get(key).split(","));
+		String[] entries = names.get(key).split(",");
 		for (Class<?> c = screen.getClass(); c != null; c = c.getSuperclass()) {
-			if (classes.contains(c.getName())) return true;
+			for (String entry : entries) {
+				if (entry.endsWith(".") ? c.getName().startsWith(entry) : c.getName().equals(entry)) return true;
+			}
 		}
 		return false;
 	}

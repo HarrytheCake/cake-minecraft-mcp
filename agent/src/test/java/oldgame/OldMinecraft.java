@@ -102,8 +102,17 @@ public class OldMinecraft {
 		return server;
 	}
 
+	private final Object queue = new Object();
+
+	/** As in the game: at once on the main thread. From another one, it waits until the task that runs now is done. */
 	public void addScheduledTask(Runnable work) {
-		tasks.add(work);
+		if (Thread.currentThread().getName().equals("main")) {
+			work.run();
+			return;
+		}
+		synchronized (queue) {
+			tasks.add(work);
+		}
 	}
 
 	public void displayGuiScreen(GuiScreen next) {
@@ -117,7 +126,11 @@ public class OldMinecraft {
 			try {
 				while (true) {
 					Runnable task = tasks.poll(10, TimeUnit.MILLISECONDS);
-					if (task != null) task.run();
+					if (task != null) {
+						synchronized (queue) {
+							task.run();
+						}
+					}
 					if (System.nanoTime() - lastTick > 15_000_000) tick();
 				}
 			} catch (InterruptedException e) {

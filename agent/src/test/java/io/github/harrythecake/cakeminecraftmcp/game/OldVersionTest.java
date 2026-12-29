@@ -135,6 +135,47 @@ class OldVersionTest {
 		assertEquals("in_world", game.status().get("state"));
 	}
 
+	/** Handing over work waits there until the task before it is done. */
+	@Test
+	void aLongCallHoldsUpNothingElse() throws Exception {
+		assertEquals("GAME_NOT_RESPONDING", code("call", "class", "example.mod.Machine", "method", "sleep", "args", Collections.singletonList(3000.0)));
+		for (int i = 0; i < 2; i++) {
+			assertEquals("GAME_NOT_RESPONDING", code("call", "class", "example.mod.Machine", "method", "nothing"));
+			assertEquals("in_world", game.status().get("state"));
+		}
+		long begin = System.nanoTime();
+		Thread slow = new Thread(() -> code("call", "class", "example.mod.Machine", "method", "sleep", "args", Collections.singletonList(3000.0), "thread", "client"));
+		slow.start();
+		Thread.sleep(200);
+		assertEquals("GAME_NOT_RESPONDING", assertThrows(BridgeError.class, game::status).code());
+		game.later(() -> { });
+		assertTrue(System.nanoTime() - begin < 2_000_000_000L, "waited for the task before it");
+		slow.join();
+	}
+
+	@Test
+	void theWorldIsOpenedOnlyOnce() throws Exception {
+		client.closeWorld();
+		Thread busy = new Thread(() -> game.onMainThread(() -> { // so both requests are checked before the first one opens the world
+			Thread.sleep(300);
+			return null;
+		}));
+		busy.start();
+		Thread.sleep(100);
+		Runnable open = () -> {
+			try {
+				game.openWorld();
+			} catch (BridgeError e) {
+				// the second one may be refused at once
+			}
+		};
+		Thread[] both = {new Thread(open), new Thread(open)};
+		for (Thread one : both) one.start();
+		for (Thread one : both) one.join();
+		Thread.sleep(3000);
+		assertEquals("[cake-minecraft-mcp as cake-minecraft-mcp with null]", client.opened.toString());
+	}
+
 	@Test
 	void aScreenShowsButtonsTextBoxesAndListRows() throws Exception {
 		show(new MoreSettings());

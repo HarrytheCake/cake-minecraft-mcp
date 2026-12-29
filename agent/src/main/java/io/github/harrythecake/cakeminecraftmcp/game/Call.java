@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
@@ -35,6 +34,8 @@ public final class Call {
 
 	private final Game game;
 	private final Names names;
+	/** To the server's thread, which can be busy while the client's isn't. */
+	private final HandOver handOver = new HandOver();
 	/** Without the dot at the end. */
 	private final List<String> allowed = new ArrayList<>();
 	private final long limitMs;
@@ -87,7 +88,7 @@ public final class Call {
 				+ (allowed.isEmpty() ? " It's empty now." : " Allowed now: " + String.join(", ", allowed) + "."));
 	}
 
-	/** The world is checked on the main thread, which hands the work to the server of that same world. */
+	/** The world is checked on the main thread. Then the work goes to the server of that same world. */
 	private Object onServer(Request request) {
 		boolean[] began = {false};
 		Object[] of = new Object[1];
@@ -97,16 +98,14 @@ public final class Call {
 			}
 			return request.run(of[0]);
 		});
-		game.change(() -> {
+		Class<?> type = game.change(() -> {
 			of[0] = names.follow(game.client(), "client.server");
 			if (of[0] == null) throw noWorld();
-			names.call(game.type("server.class"), of[0], "server.run", task);
-			return null;
+			return game.type("server.class");
 		});
 		try {
-			return task.get(limitMs, TimeUnit.MILLISECONDS);
+			return handOver.run(task, () -> names.call(type, of[0], "server.run", task), limitMs, limitMs);
 		} catch (TimeoutException e) {
-			task.cancel(false);
 			synchronized (began) {
 				throw new BridgeError("GAME_NOT_RESPONDING", began[0]
 						? "The call began but didn't finish within " + limitMs + " ms. It still runs and holds up the world, so look before you repeat it."
@@ -114,9 +113,6 @@ public final class Call {
 			}
 		} catch (ExecutionException e) {
 			throw Names.unchecked(e.getCause());
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new BridgeError("GAME_NOT_RESPONDING", "The bridge is closing.");
 		}
 	}
 
@@ -302,6 +298,7 @@ public final class Call {
 				fitting.add(m);
 				args[0] = fit;
 			}
+			for (Method m : c.getDeclaredMethods()) if (m.isSynthetic() && leadsToAnother(m, c)) seen.add(signature(m));
 		}
 		if (fitting.isEmpty()) {
 			throw new BridgeError("NO_SUCH_METHOD", sameName.isEmpty()
@@ -313,8 +310,32 @@ public final class Call {
 			for (Method m : fitting) all.add(signature(m));
 			throw new BridgeError("SEVERAL_METHODS", "These take the args: " + String.join(", ", all) + ". Give one of them as method, with its parameters.");
 		}
-		refuseOthers(fitting.get(0).getDeclaringClass().getName());
-		return fitting.get(0);
+		Method found = fitting.get(0);
+		refuseOthers(found.getDeclaringClass().getName());
+		for (Class<?> c : family(type)) { // the object's own class decides what runs, also if only the compiler wrote it there
+			if (c == found.getDeclaringClass()) break;
+			for (Method m : c.getDeclaredMethods()) if (signature(m).equals(signature(found))) refuseOthers(c.getName());
+		}
+		return found;
+	}
+
+	/**
+	 * For handle(T) of a parent, the compiler gives a class with handle(String) a second method handle(Object) that calls it. So
+	 * the parent's never runs. The other kind of such methods only makes a parent's method public.
+	 */
+	private static boolean leadsToAnother(Method made, Class<?> in) {
+		for (Class<?> c = in; c != null; c = c.getSuperclass()) {
+			for (Method m : c.getDeclaredMethods()) {
+				if (!m.isSynthetic() && m.getName().equals(made.getName()) && !signature(m).equals(signature(made)) && narrower(m.getParameterTypes(), made.getParameterTypes())) return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean narrower(Class<?>[] these, Class<?>[] those) {
+		if (these.length != those.length) return false;
+		for (int i = 0; i < these.length; i++) if (!those[i].isAssignableFrom(these[i])) return false;
+		return true;
 	}
 
 	private static String signature(Method m) {
@@ -332,6 +353,17 @@ public final class Call {
 
 	/** Made on the thread of the call, because the object may change afterwards. */
 	private static Map<String, Object> result(Object value) {
+		try {
+			return shown(value);
+		} catch (RuntimeException | LinkageError | AssertionError | StackOverflowError e) { // another thread may change it
+			Map<String, Object> result = new LinkedHashMap<>();
+			result.put("value", "(the call worked, but reading its result fails with " + e.getClass().getSimpleName() + ")");
+			result.put("type", value.getClass().getName());
+			return result;
+		}
+	}
+
+	private static Map<String, Object> shown(Object value) {
 		Map<String, Object> result = new LinkedHashMap<>();
 		Object shown = value;
 		int count = -1;

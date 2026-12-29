@@ -34,9 +34,17 @@ public class MinecraftServer {
 		return null;
 	}
 
-	/** 1.12.2's names. */
+	private final Object queue = new Object();
+
+	/** 1.12.2's names. Its lock is held while a task runs, so whoever hands one in waits for it. */
 	public void addScheduledTask(Runnable work) {
-		execute(work);
+		synchronized (queue) {
+			execute(() -> {
+				synchronized (queue) {
+					work.run();
+				}
+			});
+		}
 	}
 
 	public Object getWorld(int dimension) {

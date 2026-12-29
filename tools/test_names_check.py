@@ -155,6 +155,22 @@ def test_every_key_of_every_file_is_known():
         nc.check(nc.read_names(file), {})
 
 
+def test_a_list_can_name_a_package():
+    game = GAME | {'net.game.realms.gui.Main': nc.Class('java.lang.Object', (), {}, [])}
+    assert 'client.join_screens' not in nc.check(FILE | {'client.join_screens': 'net.game.realms.'}, game)
+    assert nc.check(FILE | {'client.join_screens': 'net.game.realm.'}, game)['client.join_screens'] == 'there is no class in net.game.realm.'
+
+
+def test_a_screen_nobody_listed_is_found():
+    game = {name: nc.Class('java.lang.Object', (), {}, []) for name in (
+        'com.mojang.realmsclient.gui.RealmsNewScreen', 'net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen', 'net.minecraft.client.gui.screens.multiplayer.ServerSelectionList',
+        'net.minecraft.client.gui.screens.friends.FriendsOverlayScreen', 'net.minecraft.client.gui.screens.worldselection.EditWorldScreen', 'net.minecraft.client.gui.screens.OptionsScreen')}
+    names = {'client.join_screens': 'com.mojang.realmsclient.,net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen', 'client.world_screens': 'a.B'}
+    assert nc.unguarded(names, game) == ['net.minecraft.client.gui.screens.friends.FriendsOverlayScreen', 'net.minecraft.client.gui.screens.worldselection.EditWorldScreen']
+    assert 'friends.FriendsOverlayScreen' in nc.check(names, game)['screens to refuse']
+    assert nc.unguarded({}, {}) == []
+
+
 def test_the_list_of_releases_must_match_what_fits():
     listed = {'1.20.2': '1.20.1', '1.20.6': '1.21.1'}
     assert nc.wrong_in_list('1.20.2', ['1.20.1'], listed) is None
