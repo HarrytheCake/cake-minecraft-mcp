@@ -127,6 +127,12 @@ def test_options_keep_bytes_of_another_encoding(tmp_path, monkeypatch):
     monkeypatch.setattr(many_games, 'load_by_name', lambda *_: None)
     monkeypatch.setattr(many_games, 'in_copy', lambda *_: SimpleNamespace(run_dir=copy))
     monkeypatch.setattr(many_games, 'copy_run_folder', lambda *_: None)
-    many_games.prepare('p', 81)
+    many_games.prepare('p', 81, {'maxFps': 60})
     lines = (copy / 'options.txt').read_bytes().splitlines()
     assert '材质'.encode('gbk') in lines[0] and b'guiScale:3' not in lines and b'overrideWidth:480' in lines
+    assert b'maxFps:60' in lines and b'maxFps:30' not in lines
+
+
+def test_sixteen_games_fill_the_screen():
+    assert [many_games.spot(n) for n in (1, 4, 5, 16)] == [(0, 0), (1440, 0), (0, 270), (1440, 810)]
+    assert len(set(many_games.COLOURS)) == many_games.MOST == 16

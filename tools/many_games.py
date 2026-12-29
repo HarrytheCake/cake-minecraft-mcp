@@ -1,9 +1,9 @@
-"""Many games at once: up to twelve small dev clients in a grid, each with a test of its own, all at the same time.
+"""Many games at once: up to sixteen small dev clients in a grid, each with a test of its own, all at the same time.
 
     server/.venv/Scripts/python.exe tools/many_games.py <profile>@<heap> [<profile>@<heap> ...] [--rounds 2,4,8,12] [--at-once 4]
 
 For example fabric-1.20.4@768M forge-1.12.2@320M. The games are copies (`copy` of mc_start) of the profiles, taken in turn;
-a profile may be named more than once. They use the copies 81 to 92, which keep the settings of small games: tiny window,
+a profile may be named more than once. They use the copies 81 to 96, which keep the settings of small games: tiny window,
 short view, no sound. Each profile needs a template world, a recorded start (one normal start that mc_stop ended) and, in
 `allowed_jvm_args`, the arguments that the script names if they are missing. Windows only. --first-test 7 begins with the
 seventh test. When too little memory is left, no more games are started and the test goes on with those that run; it then ends as
@@ -36,12 +36,16 @@ from cake_minecraft_mcp.system import free_memory, is_same_process
 
 Y = 100
 SPOT = [0, Y, 3]
-WIDTH, HEIGHT = 480, 270
+WIDTH, HEIGHT, COLUMNS = 480, 270, 4
+MOST = 16
 SMALL = {'overrideWidth': WIDTH, 'overrideHeight': HEIGHT, 'guiScale': 1, 'renderDistance': 4, 'simulationDistance': 5, 'maxFps': 30,
          'enableVsync': 'false', 'soundCategory_master': 0.0, 'mipmapLevels': 0}
-COLOURS = ('white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'cyan', 'purple', 'blue', 'red')
+# In the order of 1.12's numbers
+COLOURS = ('white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black')
+OWN: dict[int, dict] = {}  # options for one game alone, by its number
 GB = 1 << 30
 FIRST_COPY = 81
+BORDERS = 0x00C00000 | 0x00040000 | 0x00080000  # title bar, frame to pull at, system menu
 GOOD = ('title', 'menu', 'loading_world', 'in_world')
 # Little memory: one garbage collector thread, less compiled code, and a heap that shrinks again
 JVM = ['-Xms64M', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25']
@@ -295,16 +299,27 @@ def windows_of(pid: int) -> list[int]:
 
 
 def place(window: int, number: int) -> None:
-    """Into the grid and to its size, without bringing it to the front. Forge opens its window before it reads options.txt."""
+    """Into the grid, without title bar and borders, so that sixteen fill a screen of 1920x1080. Doesn't bring it to the front."""
+    user32 = ctypes.WinDLL('user32')
+    user32.GetWindowLongW.argtypes, user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int], [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    style = user32.GetWindowLongW(window, -16)
+    if style & BORDERS:
+        user32.SetWindowLongW(window, -16, style & ~BORDERS)
+    call = user32.SetWindowPos
+    call.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    call(window, None, *spot(number), WIDTH, HEIGHT, 0x0004 | 0x0010 | 0x0020 | 0x4000)  # order, focus: unchanged; new borders; no waiting
+
+
+def spot(number: int) -> tuple[int, int]:
+    return (number - 1) % COLUMNS * WIDTH, (number - 1) // COLUMNS * HEIGHT
+
+
+def in_place(window: int, number: int) -> bool:
     user32, outer, inner = ctypes.WinDLL('user32'), wintypes.RECT(), wintypes.RECT()
     user32.GetWindowRect.argtypes = user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.GetWindowRect(window, ctypes.byref(outer))
     user32.GetClientRect(window, ctypes.byref(inner))
-    wide, high = outer.right - outer.left - inner.right + WIDTH, outer.bottom - outer.top - inner.bottom + HEIGHT
-    call = user32.SetWindowPos
-    call.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
-    column, row = (number - 1) % 4, (number - 1) // 4
-    call(window, None, column * WIDTH - 8, row * (HEIGHT + 32), wide, high, 0x0004 | 0x0010 | 0x4000)  # order, focus: unchanged; no waiting
+    return (outer.left, outer.top) == spot(number) and (inner.right, inner.bottom) == (WIDTH, HEIGHT)
 
 
 def memory_of(pid: int) -> float:
@@ -353,14 +368,14 @@ class Watch:
         self._end.set()
 
 
-def prepare(profile_name: str, copy: int) -> None:
+def prepare(profile_name: str, copy: int, own: dict) -> None:
     original = load_by_name(HOME / 'profiles', profile_name)
     run_dir = in_copy(HOME, original, copy).run_dir
     copy_run_folder(original, run_dir, threading.Event())
-    path = run_dir / 'options.txt'
+    path, wanted = run_dir / 'options.txt', SMALL | own
     lines = path.read_bytes().splitlines() if path.exists() else []  # bytes: 1.12 writes the PC's own encoding
-    kept = [line for line in lines if line.split(b':')[0].decode('ascii', 'replace') not in SMALL]
-    path.write_bytes(b'\n'.join(kept + [f'{key}:{value}'.encode() for key, value in SMALL.items()]) + b'\n')
+    kept = [line for line in lines if line.split(b':')[0].decode('ascii', 'replace') not in wanted]
+    path.write_bytes(b'\n'.join(kept + [f'{key}:{value}'.encode() for key, value in wanted.items()]) + b'\n')
 
 
 async def start(client: Client, number: int, profiles: list[str], progress: Callable | None = None) -> One | None:
@@ -368,7 +383,7 @@ async def start(client: Client, number: int, profiles: list[str], progress: Call
     asked = [profiles[one % len(profiles)].partition('@') for one in range(number)]
     profile, _, heap = asked[-1]
     copy = FIRST_COPY - 1 + [one[0] for one in asked].count(profile)
-    await anyio.to_thread.run_sync(prepare, profile, copy)
+    await anyio.to_thread.run_sync(prepare, profile, copy, OWN.get(number, {}))
     r = (await client.call_tool('mc_start', dict(profile=profile, copy=copy, open_world=True, ignore_input=True,
                                                  jvm_args=[*JVM, f'-Xmx{heap}']), progress_callback=progress)).structured_content or {}
     if error := r.get('error'):
@@ -379,7 +394,8 @@ async def start(client: Client, number: int, profiles: list[str], progress: Call
     s = One(client, number, r['game'], r)
     s.pid = process_of(s.game)
     for window in windows_of(s.pid):
-        place(window, number)
+        if not in_place(window, number):
+            place(window, number)
     print(f'game {number:2} {s.about:16} ready after {r["seconds"]:5.1f} s, free {free_memory() / GB:.1f} GB', flush=True)
     return s
 
@@ -481,7 +497,7 @@ async def main(profiles: list[str], rounds: list[int], first_test: int, at_once:
         DirectStart(HOME, profile)
         if not profile.world:
             raise SystemExit(f'{profile.name} has no template world.')
-    async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', '12'])) as client:
+    async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', str(MOST)])) as client:
         for wanted in rounds:
             if not await round_of(client, wanted, profiles, first_test, at_once):
                 return False
@@ -500,7 +516,7 @@ if __name__ == '__main__':
     parser.add_argument('profiles', nargs='+', type=with_heap)
     parser.add_argument('--rounds', default='2,4,8,12')
     parser.add_argument('--first-test', type=int, default=1, choices=range(1, 13), metavar='1-12', help='the test of the first game')
-    parser.add_argument('--at-once', type=int, default=4, choices=range(1, 13), metavar='1-12', help='how many games start at the same time')
+    parser.add_argument('--at-once', type=int, default=4, choices=range(1, MOST + 1), metavar=f'1-{MOST}', help='how many games start at the same time')
     given = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     ctypes.WinDLL('user32').SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels, like the games

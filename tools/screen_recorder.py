@@ -10,12 +10,15 @@ import subprocess
 import tempfile
 import threading
 import time
+from array import array
 from ctypes import wintypes
 from pathlib import Path
 
 CSC = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 NO_WINDOW = 0x08000000
+BLACK = 1  # seconds at the beginning of the video before the first window
 FPS = 30
+MS = 48 * 4  # bytes of sound in a millisecond
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 HANDLE, INT = wintypes.HANDLE, ctypes.c_int
@@ -29,9 +32,8 @@ for name, result, arguments in (
 
 
 def raise_quietly(window: int) -> None:
-    """To the front of the other programs' windows, without taking the keyboard, and not for ever."""
-    for place in (-1, -2):  # topmost, and back to normal: Windows lets a program in the background do only this
-        user32.SetWindowPos(window, place, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000)  # size, position, focus: unchanged; no waiting
+    """Before all other windows and the taskbar, for as long as it exists, without taking the keyboard."""
+    user32.SetWindowPos(window, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000)  # size, position, focus: unchanged; no waiting
 
 
 class Backdrop:
@@ -68,11 +70,16 @@ class Recorder:
                        creationflags=NO_WINDOW, stdout=subprocess.DEVNULL)
         self._pictures: list[tuple[subprocess.Popen, Path, int]] = []
         self._sounds: list[tuple[subprocess.Popen, Path]] = []
+        self.cut = 0.0  # seconds that are left out at the beginning
         self._begin, self._began = time.perf_counter(), time.time_ns() // 1000
 
     def now(self) -> float:
         """Seconds since the video's beginning."""
         return time.perf_counter() - self._begin
+
+    def at(self, moment: float) -> float:
+        """The same for a time in seconds since 1970."""
+        return moment - self._began / 1e6
 
     def show(self, cell: int, window: int) -> None:
         """Windows' capture of this one window, so another program in front of it is never in the video. Each picture gets its real time."""
@@ -87,6 +94,13 @@ class Recorder:
         file = Path(self._folder.name) / f'{process}.raw'
         self._sounds.append((subprocess.Popen([str(self._sound_recorder), str(process), str(file), str(int(self._begin * 10_000_000))], stdin=subprocess.PIPE,
                                               creationflags=NO_WINDOW, stdout=subprocess.DEVNULL), file))
+
+    def loudness(self, process: int, begin: float, end: float) -> list[int]:
+        """The peak of each millisecond of what this process has played between two times. Also during the recording."""
+        with open(Path(self._folder.name) / f'{process}.raw', 'rb') as file:
+            file.seek(max(0, round(begin * 1000)) * MS)
+            found = array('h', (data := file.read(round((end - begin) * 1000) * MS))[:len(data) // MS * MS])
+        return [max(max(part), -min(part)) for n in range(0, len(found), MS // 2) if (part := found[n:n + MS // 2])]
 
     def rates(self, begin: float, end: float) -> list[int]:
         """Pictures a second of each cell between two times. After `close`."""
@@ -109,6 +123,7 @@ class Recorder:
         silent = [file.stem for sound, file in self._sounds if sound.wait(10) or not file.exists() or not any(file.read_bytes())]
         taken = [(file, cell, times) for _, file, cell in self._pictures if file.exists() and (times := self._times_of(file))]
         self._times = [(cell, times) for _, cell, times in taken]
+        self.cut = max(0.0, min((times[0] for _, times in self._times), default=0) - BLACK)
         self.problem = self._put_together(taken, seconds) or (f'no sound from the processes {", ".join(silent)}' if silent else '')
         self._folder.cleanup()
 
@@ -124,11 +139,12 @@ class Recorder:
         for last, (_, cell, _) in enumerate(taken, 1):
             graph.append(f'[at{last - 1}][{last - 1}:v]overlay={cell % self._columns * width}:{cell // self._columns * height}:eof_action=repeat[at{last}]')
         sounds = ''.join(f'[{len(taken) + n}:a]' for n in range(len(self._sounds)))
-        graph.append(f'{sounds}amix=inputs={len(self._sounds)}:normalize=0,alimiter=limit=0.9:level=disabled,apad=whole_dur={seconds:.2f}[sound]')
+        graph.append(f'{sounds}amix=inputs={len(self._sounds)}:normalize=0,alimiter=limit=0.9:level=disabled,apad=whole_dur={seconds:.2f},atrim=start={self.cut:.3f},asetpts=PTS-STARTPTS[sound]')
+        graph.append(f'[at{last}]trim=start={self.cut:.3f},setpts=PTS-STARTPTS[picture]')
         inputs = [part for file, _, _ in taken for part in ('-i', str(file))]
         inputs += [part for _, file in self._sounds for part in ('-f', 's16le', '-ar', '48000', '-ac', '2', '-i', str(file))]
         self.video.parent.mkdir(parents=True, exist_ok=True)
-        done = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-copyts', *inputs, '-filter_complex', ';'.join(graph), '-map', f'[at{last}]', '-map', '[sound]',
-                               '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-t', f'{seconds:.2f}',
+        done = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-copyts', *inputs, '-filter_complex', ';'.join(graph), '-map', '[picture]', '-map', '[sound]',
+                               '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-t', f'{seconds - self.cut:.2f}',
                                '-movflags', '+faststart', str(self.video)], capture_output=True, creationflags=NO_WINDOW)
         return done.stderr.decode(errors='replace')[-500:]

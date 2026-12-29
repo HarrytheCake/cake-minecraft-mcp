@@ -1,16 +1,16 @@
-"""Many games on the screen at once, each playing at random and faster than a person can, with a video of all of them.
+"""Many games on the screen at once, each playing at random and faster than a person can, with a video of all of them. At the end they play music.
 
-    server/.venv/Scripts/python.exe tools/show.py <profile>@<heap> [<profile>@<heap> ...] --video <file.mp4> [--games 12] [--seconds 30]
+    server/.venv/Scripts/python.exe tools/show.py <profile>@<heap> [<profile>@<heap> ...] --video <file.mp4> [--games 16] [--seconds 30] [--song <file.json>]
 
 Four games start at a time. A place in the grid stays black until its game is there, and each game plays from the moment it's ready:
 it builds, digs, makes redstone work, moves items, clicks buttons or types in the chat, 20 steps a second, and never what another
-game does at that moment (player.py). `--seconds` counts from when all games are ready. The profiles need what many_games.py needs, best with a flat template world. Windows only, with ffmpeg.
+game does at that moment (player.py). `--seconds` counts from when all games are ready. After that they play a song together with the
+sounds of what they do (orchestra.py). It fills a screen of 1920x1080 and stays in front of everything until it ends. The profiles need what many_games.py needs, best with a flat template world. Windows only, with ffmpeg.
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
-import ctypes.wintypes
 import random
 import sys
 import threading
@@ -19,11 +19,13 @@ from pathlib import Path
 
 import anyio
 import many_games
-from many_games import GB, HEIGHT, WIDTH, One, Watch, alone, guarded, place, process_of, windows_of
+from many_games import COLUMNS, GB, HEIGHT, MOST, WIDTH, One, Watch, alone, guarded, in_place, place, process_of, windows_of
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
+from orchestra import PARTS, VOLUME, Orchestra
 from player import Player, Program
 from screen_recorder import Backdrop, Recorder, raise_quietly
+from song import Song, load
 
 from cake_minecraft_mcp.direct import DirectStart
 from cake_minecraft_mcp.launcher import check_jvm_args
@@ -31,10 +33,10 @@ from cake_minecraft_mcp.mcp_server import HOME
 from cake_minecraft_mcp.profile import load_by_name
 from cake_minecraft_mcp.system import free_memory
 
-COLUMNS = 4
-TITLE = 32  # height of a window's title bar
+SONG = Path(__file__).with_name('songs') / 'mountain-king.json'
 # Sound, but no music: it isn't ours to put into a video. Only two small lines of chat, until somebody types.
-OPTIONS = {'soundCategory_master': 0.35, 'soundCategory_music': 0.0, 'chatScale': 0.6, 'chatHeightUnfocused': 0.0}
+OPTIONS = {'soundCategory_master': 0.35, 'soundCategory_music': 0.0, 'chatScale': 0.6, 'chatHeightUnfocused': 0.0,
+           'maxFps': 60}  # a sound waits for the next picture
 
 
 class Stage:
@@ -60,27 +62,21 @@ class Stage:
                     self._heard.add(process)
                     self._recorder.listen(process)
                 for window in windows_of(process):
-                    if not self._fits(window):
+                    if not in_place(window, number):
                         place(window, number)
                     if window not in self._shown:
                         self._shown.add(window)
                         raise_quietly(window)
                         self._recorder.show(number - 1, window)
 
-    @staticmethod
-    def _fits(window: int) -> bool:
-        inner = ctypes.wintypes.RECT()
-        ctypes.windll.user32.GetClientRect(ctypes.c_void_p(window), ctypes.byref(inner))
-        return (inner.right, inner.bottom) == (WIDTH, HEIGHT)
-
     def close(self) -> None:
         self._end.set()
         self._thread.join()
 
 
-async def show(client: Client, wanted: int, profiles: list[str], seconds: float, seed: int, video: Path) -> bool:
+async def show(client: Client, wanted: int, profiles: list[str], seconds: float, seed: int, video: Path, song: Song | None, parts: tuple[str, ...]) -> bool:
     print(f'== {wanted} games, seed {seed}. Free memory: {free_memory() / GB:.1f} GB', flush=True)
-    backdrop = Backdrop(WIDTH * COLUMNS, (HEIGHT + TITLE) * -(-wanted // COLUMNS))
+    backdrop = Backdrop(WIDTH * COLUMNS, HEIGHT * -(-wanted // COLUMNS))
     recorder = Recorder(video, WIDTH, HEIGHT, COLUMNS, wanted)
     stage, watch, players, program, begin = Stage(recorder), Watch(client), [], Program(), time.monotonic()
     try:
@@ -99,6 +95,9 @@ async def show(client: Client, wanted: int, profiles: list[str], seconds: float,
                 together = recorder.now()
                 await anyio.sleep(seconds)
                 end.set()
+            if song:
+                print(f'They play {song.title} ({song.by}), {song.seconds:.0f} s', flush=True)
+                await Orchestra(players, song, recorder, parts).perform()
             await anyio.to_thread.run_sync(recorder.close)
             async with anyio.create_task_group() as marks:
                 for s in players:
@@ -126,25 +125,30 @@ async def show(client: Client, wanted: int, profiles: list[str], seconds: float,
     return len(players) == wanted and not failed
 
 
-async def main(profiles: list[str], wanted: int, seconds: float, seed: int, video: Path) -> bool:
+async def main(profiles: list[str], wanted: int, seconds: float, seed: int, video: Path, song: Song | None, parts: tuple[str, ...]) -> bool:
     for one in profiles:
         name, _, heap = one.partition('@')
         profile = load_by_name(HOME / 'profiles', name)
         check_jvm_args(profile, [*many_games.JVM, f'-Xmx{heap}'])
         DirectStart(HOME, profile)
     many_games.SMALL |= OPTIONS
-    async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', '12'])) as client:
-        return await show(client, wanted, profiles, seconds, seed, video)
+    if song:
+        many_games.OWN |= {number: {'soundCategory_master': VOLUME[part]} for number, part in enumerate(parts, 1)}
+    async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', str(MOST)])) as client:
+        return await show(client, wanted, profiles, seconds, seed, video, song, parts)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('profiles', nargs='+', type=many_games.with_heap)
-    parser.add_argument('--games', type=int, default=12, choices=range(1, 13), metavar='1-12')
+    parser.add_argument('--games', type=int, default=MOST, choices=range(1, MOST + 1), metavar=f'1-{MOST}')
     parser.add_argument('--seconds', type=float, default=30)
     parser.add_argument('--seed', type=int, default=random.randrange(10**6))
+    parser.add_argument('--song', type=Path, default=SONG, help='see song.py; - for none')
+    parser.add_argument('--parts', default=','.join(PARTS), help='what the first game plays, the second one, and so on')
     parser.add_argument('--video', type=Path, required=True)
     given = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     ctypes.WinDLL('user32').SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels, like the games
-    sys.exit(0 if anyio.run(main, given.profiles, given.games, given.seconds, given.seed, given.video.resolve()) else 1)
+    sys.exit(0 if anyio.run(main, given.profiles, given.games, given.seconds, given.seed, given.video.resolve(),
+                                None if str(given.song) == '-' else load(given.song), tuple(given.parts.split(','))) else 1)

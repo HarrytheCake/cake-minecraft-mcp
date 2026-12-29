@@ -1,4 +1,4 @@
-"""What a game does in show.py: fifteen things to do in a flat world, at random and faster than a person can. No two games do the same at once."""
+"""What a game does in show.py: seventeen things to do in a flat world, at random and faster than a person can. No two games do the same at once."""
 from __future__ import annotations
 
 import math
@@ -16,7 +16,7 @@ CHESTS = ('simple_dungeon', 'abandoned_mineshaft', 'desert_pyramid', 'jungle_tem
 SWITCH = re.compile(r': (ON|OFF)(\u00a7r)?$')
 OLD_ITEMS = {'glowstone': 'glowstone', 'note_block': 'noteblock', 'oak_fence_gate': 'fence_gate', 'firework_rocket': 'fireworks', 'oak_log': 'log'}
 ANIMALS = ('pig', 'cow', 'sheep', 'chicken')
-LINES = ('Hello from game {n}!', 'twelve games, one screen', 'who needs a keyboard?', 'beep boop', 'game {n} is typing very fast', 'diamonds!!! {r}',
+LINES = ('Hello from game {n}!', 'so many games, one screen', 'who needs a keyboard?', 'beep boop', 'game {n} is typing very fast', 'diamonds!!! {r}',
          'is this fast enough?', 'random number: {r}', 'nobody touched the mouse', 'o/', 'cake is not a lie', '/time set {t}')
 
 Step = dict
@@ -57,7 +57,7 @@ class Player(One):
         self.y = 4 if self.old else -60  # the first free layer of a flat world
         self.done: dict[str, int] = {}
         self.actions, self.busy, self.problems, self.holds_now, self.now = 0, 0.0, {}, (), ''
-        colours = [COLOURS[(self.number + n) % 12] for n in range(5)]
+        colours = [COLOURS[(self.number + n) % len(COLOURS)] for n in range(5)]
         self.blocks = (*(f'{one}_concrete' for one in colours), 'glowstone', 'glass', 'stone', 'snowball')
 
     def check(self, what: str, ok: bool, seen: object = None) -> None:
@@ -70,15 +70,15 @@ class Player(One):
             return f'concrete 1 {COLOURS.index(name.removesuffix("_concrete"))}'
         return OLD_ITEMS.get(name, name)
 
-    async def play(self, steps: list[Step]) -> int:
-        """Returns the position in the log just before it."""
-        r = await self.call('play', steps=steps)
+    async def play(self, steps: list[Step], start: float | None = None) -> int:
+        """Returns the position in the log just before it, or for steps with a clock, by how many milliseconds the latest one was late."""
+        r = await self.call('play', steps=steps, **({} if start is None else {'start_time': start}))
         self.actions += r.get('keys', 0) + r.get('clicks', 0) + sum(('look' in one) + ('text' in one) + ('enter' in one) for one in steps[:r.get('played', 0)])
         self.busy += r.get('seconds', 0)
         for code, count in r.get('failed', {}).items():
             self.problems[code] = self.problems.get(code, 0) + count
         self.check('its steps are played', r.get('played') == len(steps) and sum(r['failed'].values()) <= SKIPPED * len(steps), r)
-        return r.get('log_position', 0)
+        return r.get('log_position' if start is None else 'latest_ms', 0)
 
     async def quick(self, *commands: str) -> None:
         for one in commands:
@@ -252,14 +252,17 @@ class Player(One):
         self.check('opens', len(slots) == count, len(slots))
         return slots if len(slots) == count else {}
 
-    async def switches(self) -> None:
+    async def open_switches(self) -> list[str]:
         """Buttons that only turn something on and off in this copy's settings."""
         await self.call('type', key='escape')
         await self.call('click', text='Options...')
         await self.call('click', text='Skin Customization...')
         found = [one['id'] for one in (await self.call('screen')).get('widgets', []) if SWITCH.search(one['text'])]
         self.check('are there', len(found) >= 6, found)
-        if found:
+        return found
+
+    async def switches(self) -> None:
+        if found := await self.open_switches():
             await self.play([{'clicks': [{'target': self.random.choice(found)} for _ in range(1 if self.old else 5)]} for _ in range(60)])
 
     async def chatting(self) -> None:
@@ -273,6 +276,28 @@ class Player(One):
         await anyio.sleep(0.5)
         said = '\n'.join((await self.call('read_chat', position=position)).get('chat', []))
         self.check('all lines arrive', all(line in said for line in lines), [lines, said])
+
+    async def doors(self) -> None:
+        low, high = ('wooden_door 1', 'wooden_door 8') if self.old else (f'oak_door[facing=south,half={one}]' for one in ('lower', 'upper'))
+        await self.quick(*(f'setblock {x} {self.y + up} 3 {half}' for x in range(-2, 3) for up, half in ((0, low), (1, high))))
+        await self.play([{'look': aim(self.random.randint(-2, 2) + 0.906, 0.8, 3.094), 'keys': ['key.use']} for _ in range(120)])
+        found = await self.in_the_way()
+        self.check('are all there', found in (5, 10), found)  # some versions count the halves, some the doors
+
+    async def pistons(self) -> None:
+        """A lever that moves three of them."""
+        await self.piston_machine()
+        lever = {'look': aim(0.5, 0.2, 2.5), 'keys': ['key.use']}
+        steps = []
+        for _ in range(21):
+            steps += [lever, *([{'look': aim(self.random.uniform(-1, 2), 1.5, 3)}] * 5)]
+        await self.play(steps)  # 21 times: the last one pushes them up
+        self.check('are up', await self.becomes(0, self.y + 2, 3, 'glowstone', 5), None)
+
+    async def piston_machine(self) -> None:
+        piston, lever = ('sticky_piston 1', 'lever 5') if self.old else ('sticky_piston[facing=up]', 'lever[face=floor]')
+        await self.quick(*(f'setblock {x} {self.y + up} {z} {one}' for x, z in ((-1, 2), (0, 3), (1, 2)) for up, one in ((0, piston), (1, 'glowstone'))),
+                         f'setblock 0 {self.y} 2 {lever}')
 
     async def on_and_on(self, program: Program, end: anyio.Event) -> None:
         await self.call('command', command=f'say mark <{self.number}>')
@@ -289,4 +314,4 @@ class Player(One):
 
 
 ACTIVITIES = ('walls', 'smashing', 'everything', 'snowballs', 'mosaic', 'redstone', 'music', 'explosion', 'gates', 'animals', 'rockets', 'chest', 'crafting', 'switches',
-              'chatting')
+              'chatting', 'doors', 'pistons')

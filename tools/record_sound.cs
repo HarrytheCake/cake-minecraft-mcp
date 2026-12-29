@@ -85,7 +85,7 @@ static class RecordSound {
 		bool end = false;
 		new Thread(() => { while (Console.In.Read() >= 0) { } end = true; }) { IsBackground = true }.Start();
 		long begin = long.Parse(args[2]), written = 0;
-		using (var file = new BufferedStream(File.Create(args[1]), 1 << 16)) {
+		using (var file = new FileStream(args[1], FileMode.Create, FileAccess.Write, FileShare.Read, 1)) { // others read it meanwhile
 			client.Start();
 			Console.WriteLine("recording");
 			while (!end) {
@@ -100,7 +100,7 @@ static class RecordSound {
 					if ((flags & 2) == 0) Marshal.Copy(data, bytes, 0, bytes.Length); // 2: silence, whatever the memory holds
 					capture.ReleaseBuffer(frames);
 					long at = ((long) time - begin) * Rate / 10000000;
-					if (at - written > Rate / 20) written = Silence(file, written, at); // nothing came for a while
+					if (at - written > Rate / 200) written = Silence(file, written, at); // nothing came for a while, or less than its time says
 					file.Write(bytes, 0, bytes.Length);
 					written += frames;
 				}

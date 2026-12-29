@@ -7,20 +7,20 @@ from player import ACTIVITIES, Player, Program, aim, on_ground
 
 
 def test_no_two_games_do_the_same_at_once_and_each_does_everything():
-    program, players = Program(), [SimpleNamespace(done={}, random=random.Random(n)) for n in range(12)]
+    program, players = Program(), [SimpleNamespace(done={}, random=random.Random(n)) for n in range(16)]
     now, order = {}, random.Random(1)
-    for n in range(12):
+    for n in range(16):
         now[n] = program.next(players[n])
-    for _ in range(12 * 40):
-        n = order.randrange(12)
+    for _ in range(16 * 400):
+        n = order.randrange(16)
         program.running.discard(now[n])
         now[n] = program.next(players[n])
-        assert len(set(now.values())) == 12 and program.running == set(now.values())
+        assert len(set(now.values())) == 16 and program.running == set(now.values())
     assert all(set(one.done) == set(ACTIVITIES) for one in players)
 
 
 def test_every_activity_exists():
-    assert len(ACTIVITIES) == len(set(ACTIVITIES)) >= 12
+    assert len(ACTIVITIES) == len(set(ACTIVITIES)) >= 17
     assert all(callable(getattr(Player, name)) for name in ACTIVITIES)
 
 
