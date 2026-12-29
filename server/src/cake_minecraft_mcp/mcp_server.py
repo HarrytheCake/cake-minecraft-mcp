@@ -28,7 +28,9 @@ from .launcher import Launcher
 from .profile import Profile, list_profiles, load_by_name
 
 HOME = Path.home() / '.cake-minecraft-mcp'
-AGENT = Path(__file__).parents[3] / 'agent/build/libs/cake-minecraft-mcp-agent.jar'  # in a checkout of this repo
+BUILT = Path(__file__).parents[3] / 'agent/build/libs/cake-minecraft-mcp-agent.jar'  # in a checkout of this repo
+PACKED = Path(__file__).with_name(BUILT.name)  # in a released package: tools/build_release.py puts it there
+AGENT = PACKED if PACKED.is_file() else BUILT
 WATCH_S = 2  # how soon a game the author closed gives back its slot
 ENDED_SHOWN = 5
 # Version, loader and names with which a full session of every tool has passed in the real game: tools/full_session.py

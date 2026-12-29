@@ -90,3 +90,12 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 9d Full session on ten new versions of Fabric, and on five with Yarn's names
 - [x] 9e Full session on the five versions from before again, because the agent changed
 - [x] 9f Fresh review, fixes ([list](results/step-9.md#what-the-review-found)), all twenty sessions again, push. The skill's branch `game-bridge-play` in skills-minecraft names these versions and goes out right after this
+
+## Release without a build
+
+So that a newcomer needs no clone, no JDK 21 and no build ([mc-first-mod](https://github.com/HarrytheCake/skills-minecraft/blob/main/skills/beta/mc-first-mod/SKILL.md) in skills-minecraft).
+
+- [x] `tools/build_release.py`: the agent jar, and the server as a Python package with that jar in it. `tools/try_wheel.py` starts it the way a user does
+- [x] `.github/workflows/release.yml`: a tag `v<version>` builds, tests on four Javas and makes a prerelease. Started by hand it only builds
+- [ ] Try the workflow by hand on GitHub, then the tag `v0.1.0`, both on the author's word
+- [ ] Then the README's new setup goes to `main`, and `SETUP.md` of the skills `mc-game-bridge` and `mc-first-mod` stops asking for a build
