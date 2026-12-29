@@ -120,6 +120,22 @@ def test_using_things_in_the_world(setup):
     setup.run(work)
 
 
+def test_playing_many_steps(setup):
+    setup.world()
+
+    async def work(client):
+        await start(client)
+        steps = [{'look': [90, -5.5], 'keys': ['key.hotbar.1', 'key.use']}, {'clicks': [{'target': '1.s0', 'button': 'right', 'shift': True}, {'x': 4, 'y': 5}]}, {'text': ' a', 'enter': True}]
+        done = await ok(client, 'mc_play', steps=steps)
+        assert done['played'] == 3 and done['failed'] == {} and 'not_available' not in done['after'] and 'log_position' in done
+        assert clicks(setup, 'world-1') == [{'steps': [
+            {'look': [90, -5.5], 'keys': ['key.hotbar.1', 'key.use']}, {'clicks': [{'target': '1.s0', 'button': 1, 'shift': True}, {'x': 4, 'y': 5, 'button': 0, 'shift': False}]}, {'text': ' a', 'enter': True}]}]
+        for wrong in ([], [{'look': [1]}], [{'look': [0, 91]}], [{'keys': 'a'}], [{'clicks': [{'x': 1, 'button': 'up'}]}], [{'sleep': 1}], [{'text': ''}], [{'text': 'a' * 101}], [{'look': [0, 0]}] * 201):
+            await refused(client, 'mc_play', 'steps', steps=wrong)
+        assert len(clicks(setup, 'world-1')) == 1
+    setup.run(work)
+
+
 def test_calling_a_mod(setup):
     setup.world(more="allowed_calls = ['com.example.mod']")
     setup.profile('closed')
@@ -345,7 +361,7 @@ def test_waiting_while_the_game_is_busy(setup):
 
 
 EVERY_ACTION = [('mc_command', {'command': 'list'}), ('mc_screen', {}), ('mc_open_screen', {'close': True}), ('mc_click', {'x': 1, 'y': 1}),
-                ('mc_type', {'text': 'a'}), ('mc_scroll', {}), ('mc_use', {}), ('mc_call', {'method': 'a', 'class_name': 'b'}),
+                ('mc_type', {'text': 'a'}), ('mc_scroll', {}), ('mc_use', {}), ('mc_play', {'steps': [{'look': [0, 0]}]}), ('mc_call', {'method': 'a', 'class_name': 'b'}),
                 ('mc_screenshot', {}), ('mc_read_chat', {'position': 0}), ('mc_wait_log', {'text': 'Loading', 'position': 0})]
 
 

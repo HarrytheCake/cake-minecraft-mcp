@@ -131,6 +131,14 @@ async def everything(s: Session, old: bool, mods: dict) -> None:
     check('mc_use opens the screen of a key', bool(screen(opened)), opened)
     await s.close()
 
+    await s.commands('clear @p', 'give @p stone 8', f'tp @p 0.5 {Y} 0.5 0 0')
+    r = await call('play', steps=[{'look': [90, 60], 'keys': ['key.hotbar.1', 'key.use']}, {'look': [-90, 60], 'keys': ['key.use']}, {'keys': ['key.chat']},
+                                  {'text': '/say pla'}, {'text': 'yed', 'enter': True}])
+    found = [await call('command', command=f'testforblock {x} {Y} 0 stone' if old else f'execute if block {x} {Y} 0 stone run say placed') for x in (-1, 1)]
+    said = (await call('read_chat', position=r.get('log_position', 0))).get('chat', [])
+    check('mc_play turns, places two blocks and types', r.get('failed') == {} and all(any('placed' in line or 'Successfully found' in line for line in one.get('chat', [])) for one in found)
+          and any('played' in line for line in said), [r, found, said])
+
     r = await call('open_screen', key='key.chat')
     check('mc_open_screen by key', screen(r) == ('GuiChat' if old else 'ChatScreen'), r)
     r = await call('type', text='/say typed Gr\u00f6\u00dfe')

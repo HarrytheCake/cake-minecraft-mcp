@@ -8,6 +8,7 @@ import io.github.harrythecake.cakeminecraftmcp.game.Call;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
 import io.github.harrythecake.cakeminecraftmcp.game.GameOperations;
 import io.github.harrythecake.cakeminecraftmcp.game.Names;
+import io.github.harrythecake.cakeminecraftmcp.game.Play;
 import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import io.github.harrythecake.cakeminecraftmcp.game.Screenshots;
 import io.github.harrythecake.cakeminecraftmcp.input.ClickOperations;
@@ -121,7 +122,9 @@ public final class Agent {
 		Screens screens = new Screens(game);
 		new GameOperations(game, screens).addTo(operations);
 		new Call(game, session.allowedCalls).addTo(operations);
-		new ClickOperations(game, clicker, screens).addTo(operations);
+		ClickOperations clicks = new ClickOperations(game, clicker, screens);
+		clicks.addTo(operations);
+		new Play(game, screens, clicks.input()).addTo(operations);
 		// the game's folder is its working directory in every dev run
 		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), session.gameId);
 		game.needs("screenshot", screenshots::check);

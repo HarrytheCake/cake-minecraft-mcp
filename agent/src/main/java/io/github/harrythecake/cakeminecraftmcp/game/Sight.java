@@ -79,6 +79,11 @@ final class Sight {
 		return names.has("player.eye_y") ? number(type, player, "player.eye_y") : number(type, player, "player.y") + number(type, player, "player.eye_height");
 	}
 
+	void turn(float yaw, float pitch) {
+		turn(game.type("player.class"), names.follow(game.client(), "client.player"), yaw, pitch);
+		look();
+	}
+
 	private void turn(Class<?> type, Object player, float yaw, float pitch) {
 		names.put(type, player, "player.set_yaw", yaw);
 		names.put(type, player, "player.set_pitch", pitch);

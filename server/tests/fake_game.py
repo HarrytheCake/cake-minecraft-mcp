@@ -235,6 +235,11 @@ class World:
         self.log.chat('The machine hums')
         return {'value': 5, 'type': 'java.lang.Integer'}
 
+    def play(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        return {'played': len(args['steps']), 'keys': 0, 'clicks': 0, 'seconds': 0.1, 'failed': {}, 'after': self.status()}
+
     def open_screen(self, args):
         before = self.status()
         if 'key' in args:
@@ -373,7 +378,7 @@ def operate(op: str, args: dict) -> dict:
     return {'status': odd_status, 'stop': stop, 'mods': mods, 'open_world': open_world, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
             'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'type': lambda: world.type(args),
             'scroll': lambda: world.scroll(args), 'command': lambda: world.command(args),
-            'use': lambda: world.use(args), 'call': lambda: world.call(args),
+            'use': lambda: world.use(args), 'play': lambda: world.play(args), 'call': lambda: world.call(args),
             'open_screen': lambda: world.open_screen(args)}[op]()
 
 

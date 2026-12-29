@@ -4,6 +4,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.Args;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
+import io.github.harrythecake.cakeminecraftmcp.game.Play;
 import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -50,6 +51,45 @@ public final class ClickOperations {
 		operations.put("type", this::type);
 		game.needs("type", screens::checkFocus);
 		game.needs("click", game::checkGuiSize);
+	}
+
+	/** For much input in a row, without waiting for each part of it here. */
+	public Play.Input input() {
+		return new Play.Input() {
+			@Override
+			public boolean pending() {
+				return clicker.pending();
+			}
+
+			@Override
+			public void click(double x, double y, int button, int modifiers) {
+				int[] size = clicker.windowSize();
+				if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
+				double[] at = inWindow(x, y, size);
+				if (!(at[0] >= 0 && at[1] >= 0 && at[0] < size[0] && at[1] < size[1])) throw Args.bad("The point is outside the window.");
+				clicker.click(at[0], at[1], button, modifiers);
+			}
+
+			@Override
+			public void type(String text) {
+				clicker.type(text);
+			}
+
+			@Override
+			public void enter() {
+				clicker.key(KEYS.get("enter"), 0);
+			}
+
+			@Override
+			public void release() {
+				clicker.release();
+			}
+
+			@Override
+			public boolean cancel() {
+				return clicker.cancel();
+			}
+		};
 	}
 
 	private Map<String, Object> window() {
