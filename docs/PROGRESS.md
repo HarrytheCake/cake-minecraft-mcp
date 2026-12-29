@@ -7,7 +7,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
 | World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)), pushed |
 | 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
-| 5 `mc_use` and `mc_call` | – |
+| 5 `mc_use` and `mc_call` | Written and tested outside the game (5a to 5d) |
 | 6 Names check, other four versions, KubeJS | – |
 | 7 Skill in skills-minecraft | – |
 | 8 Twelve-game test | – |
@@ -24,9 +24,9 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 ## Step 5: `mc_use` and `mc_call` on 1.20.4
 
 - [x] 5a [Plan](plans/2026-12-28-step-5-use-and-call.md) with the exact contract
-- [ ] 5b `mc_use` in the agent
-- [ ] 5c `mc_call` in the agent, with the allow-list
-- [ ] 5d Both in the server
+- [x] 5b `mc_use` in the agent
+- [x] 5c `mc_call` in the agent, with the allow-list
+- [x] 5d Both in the server
 - [ ] 5e Real session on 1.20.4
 - [ ] 5f `results/step-5.md`, review, fixes, push
 

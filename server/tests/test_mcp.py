@@ -89,6 +89,8 @@ def test_the_tools(setup):
             'mc_command': {'command', 'ticks'}, 'mc_screen': set(), 'mc_open_screen': {'key', 'screen_class', 'close'},
             'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'},
             'mc_type': {'text', 'key', 'shift', 'ctrl'}, 'mc_scroll': {'direction', 'notches', 'target', 'text', 'x', 'y'}, 'mc_screenshot': {'max_size'},
+            'mc_use': {'key', 'block', 'side', 'sneak', 'hold_ticks', 'ticks'},
+            'mc_call': {'method', 'field', 'class_name', 'args', 'static_field', 'block_entity', 'thread'},
             'mc_read_chat': {'position'}, 'mc_wait_log': {'text', 'regex', 'limit_s', 'position'}}
         for tool in tools.values():
             assert 'data' in tool.description and 'never' in tool.description and 'instructions' in tool.description
@@ -114,7 +116,7 @@ def test_start_status_and_stop(setup):
         assert game == {'game': 'fake-1', 'profile': 'fake', 'minecraft': '1.20.4', 'loader': 'fabric', 'state': 'title',
                         'screen': 'TitleScreen', 'singleplayer': False, 'multiplayer': False, 'tick': None,
                         'support': 'supported', 'not_available': [], 'mod_count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0'],
-                        'options': {'quiet_start': True, 'ignore_input': False, 'allow_other_worlds': False}}
+                        'options': {'quiet_start': True, 'ignore_input': False, 'allow_other_worlds': False}, 'allowed_calls': []}
         assert seen and all(message.startswith(('fake-1: ', 'Preparing')) for _, message in seen)
         assert [n for n, _ in seen] == sorted({n for n, _ in seen})
         status = await ok(client, 'mc_status')

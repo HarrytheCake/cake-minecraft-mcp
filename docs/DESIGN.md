@@ -170,16 +170,16 @@ Rules for all tools:
 
 ## Acting in the world and in a mod
 
-Planned for step 5. The author agreed to both tools on 2026-12-28; the details below are **(proposal)**.
+The author agreed to both tools on 2026-12-28; the details below are **(proposal)**. The exact contract is in the [step 5 plan](plans/2026-12-28-step-5-use-and-call.md).
 
 | Tool | Input | Result |
 |---|---|---|
-| `mc_use` | One of: a key mapping name, for keys that open no screen; a block position and side; the item in the hand. Also: use or attack, Shift, how many ticks to hold | What the player looked at, the screen before and after, new chat lines |
+| `mc_use` | A key mapping name, `key.use` if left out; a block position and side to turn to; whether to sneak; how many ticks to hold | What the player looked at, the screen before and after, new chat lines |
 | `mc_call` | Class, method and arguments; what to call it on; game thread or server thread | The returned value as text, or the exception with its first lines |
 
 **`mc_use`**
 
-- It turns the player to the block and then goes the way of the game's own mouse button, so mods see a normal use.
+- It turns the player to the block, waits until the server knows, and adds one press to the key's counter, which the game then reads as it reads the mouse button. So mods see a normal use, and a key needs no button on the keyboard.
 - The block must be in reach and in sight. Otherwise it's an error that says what is in the way. `mc_command` with `tp` moves the player.
 - `mc_open_screen` stays the tool for keys that open a screen, because it checks that one opened.
 
@@ -187,7 +187,7 @@ Planned for step 5. The author agreed to both tools on 2026-12-28; the details b
 
 - What to call it on: nothing for a static method, a static field such as `INSTANCE`, or the block entity at a position. The last one shows what a machine really holds, which its screen may not.
 - Arguments: numbers, true or false, text, enum names, a block position, and the words `player`, `level` and `server`.
-- **Only classes the profile allows,** as with JVM arguments: `allowed_calls = ["com.example.mymod."]`. Without the entry the tool is off. An agent can't change it. The class that declares the method counts, so a mod's class can't be used to reach `Runtime.exec` or Minecraft itself.
+- **Only classes the profile allows,** as with JVM arguments: `allowed_calls = ["com.example.mymod"]`. Without the entry the tool is off. An agent can't change it. The class that declares the method counts, so a mod's class can't be used to reach `Runtime.exec` or Minecraft itself.
 - Like commands, it works only in the copied test world, never on a multiplayer server.
 - The method runs on the chosen thread with a time limit. A method that never returns freezes the game, and `mc_status` says so.
 - A called method can do whatever the mod can do, also with files. The list limits which code runs, not what that code does.
@@ -221,7 +221,7 @@ gradle_java = "<JDK that runs Gradle>"
 run_dir = "1.20.4/fabric/run"
 world = "<optional template world for this version>"
 allowed_jvm_args = ["-Dcakeprobe."]
-allowed_calls = ["com.example.mymod."]  # planned, for mc_call
+allowed_calls = ["com.example.mymod"]  # for mc_call
 start_timeout_s = 900
 quiet_start = true     # new windows open behind the author's and don't take the focus
 ignore_input = false   # true: only the bridge's clicks count, not the real mouse and keyboard

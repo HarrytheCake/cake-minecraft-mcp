@@ -6,6 +6,9 @@ from pathlib import Path
 
 from .client import BridgeError
 
+# A package or class with at least one dot in its name. Java's own classes could do anything on this PC.
+CALLABLE = re.compile(r'(?!(java|javax|sun|jdk|com\.sun)\b)[\w$]+(\.[\w$]+)+\.?')
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -24,6 +27,7 @@ class Profile:
     allow_other_worlds: bool = False  # by the profile alone: an agent must not lift this limit
     world: Path | None = None
     allowed_jvm_args: tuple[str, ...] = ()
+    allowed_calls: tuple[str, ...] = ()  # packages or classes; by the profile alone, too
     probe_click: tuple[int, int] = (0, 0)
     probe_screen: str = ''
 
@@ -63,6 +67,9 @@ class Profile:
             elif name == 'allowed_jvm_args':  # an empty beginning would allow everything
                 ok = isinstance(value, list) and all(isinstance(v, str) and v for v in value)
                 data[name] = tuple(value) if ok else value
+            elif name == 'allowed_calls':
+                ok = isinstance(value, list) and all(isinstance(v, str) and CALLABLE.fullmatch(v) for v in value)
+                data[name] = tuple(v.rstrip('.') for v in value) if ok else value
             elif name == 'start_timeout_s':
                 ok = type(value) is int and value > 0
             elif field.type is bool:

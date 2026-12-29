@@ -49,6 +49,8 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 | `mc_click` | Clicks a button or slot, by id, text or position, also with Shift or Ctrl |
 | `mc_type` | Types text or presses a key such as Enter in the open screen |
 | `mc_scroll` | Turns the mouse wheel |
+| `mc_use` | Presses a key in the world, as a player would: use a block or an item, hold a key, sneak, or a mod's own key |
+| `mc_call` | Calls a method or reads a field of a mod whose classes you allow in the profile |
 | `mc_screenshot` | Shows the game's picture and where the full-size file is |
 | `mc_read_chat` | The chat lines since the last look |
 | `mc_wait_log` | Waits for a text or regular expression in the game's log |
@@ -74,6 +76,7 @@ Give two profiles to test two games at once.
 - Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it. Delete the marker to keep that world: then the bridge leaves it alone.
 - **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. The tools can't set it.
 - A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.
+- `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
 - At most two dev clients run at once, and none starts with less than 6 GB of free memory.

@@ -212,6 +212,25 @@ class World:
             f.write(json.dumps(args) + '\n')
         return {'before': self.status(), 'after': self.status()} | ({'at': {'text': args['text']}} if 'text' in args else {})
 
+    def use(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        if args.get('block') == [9, 9, 9]:
+            raise Refused('NOT_IN_SIGHT', 'Nothing within reach.')
+        before = self.status()
+        if self.opened is None:
+            raise Refused('NOT_IN_WORLD', 'Keys need a world.')
+        self.log.chat('The chest creaks')
+        return {'looking_at': {'type': 'nothing'}, 'before': before, 'after': self.status(), 'press_read': True, 'held_ticks': args['hold_ticks']}
+
+    def call(self, args):
+        with (folder / 'clicks').open('a') as f:
+            f.write(json.dumps(args) + '\n')
+        if not session['allowed_calls']:
+            raise Refused('CALLS_NOT_ALLOWED', 'The list is empty.')
+        self.log.chat('The machine hums')
+        return {'value': 5, 'type': 'java.lang.Integer'}
+
     def open_screen(self, args):
         before = self.status()
         if 'key' in args:
@@ -341,6 +360,7 @@ def operate(op: str, args: dict) -> dict:
     return {'status': odd_status, 'stop': stop, 'mods': mods, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
             'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'type': lambda: world.type(args),
             'scroll': lambda: world.scroll(args), 'command': lambda: world.command(args),
+            'use': lambda: world.use(args), 'call': lambda: world.call(args),
             'open_screen': lambda: world.open_screen(args)}[op]()
 
 

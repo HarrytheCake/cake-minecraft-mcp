@@ -11,12 +11,12 @@ Implements ["Acting in the world and in a mod"](../DESIGN.md#acting-in-the-world
 
 ## Agent operations
 
-**`use`** `{"key": "key.use", "block": [x,y,z] or null, "side": "up" or null, "sneak": false, "hold_ticks": 0}` → `{"looking_at": …, "before": status, "after": status, "held_ticks": n}`
+**`use`** `{"key": "key.use", "block": [x,y,z] or null, "side": "up" or null, "sneak": false, "hold_ticks": 0}` → `{"looking_at": …, "before": status, "after": status, "press_read": true, "held_ticks": n}`
 
 1. Errors before anything happens: `BAD_REQUEST`, `NOT_IN_WORLD`, `SCREEN_OPEN` (keys do nothing then), `GAME_LOADING`, `NO_SUCH_KEY` with similar names, as in `open_screen`.
-2. With `sneak`: hold the sneak key and wait 2 ticks, so the server knows.
-3. In one task: if `block` is given, turn the player to its middle, or to the middle of `side`; let the game look again (`gameRenderer.pick(1.0)`); read `hitResult`. Is it another block, an entity, nothing, or another side than asked: `NOT_IN_SIGHT` with what is there, and nothing is pressed. Then add one press to the key's counter, as `open_screen` does. With `hold_ticks`, also set the key down.
-4. Wait until the press has been read and the ticks are over. A press nobody read in 2 s is taken back: `KEY_NOT_READ`.
+2. Turn the player to the block (below), with `sneak` hold the sneak key, and wait 2 ticks, so the server knows. The direction matters for blocks such as furnaces.
+3. In one task: if `block` is given, turn the player to its middle, or to the middle of `side`, or to another part of it that can be seen; let the game look again (`gameRenderer.pick(1.0)`); read `hitResult`. Is it another block, an entity, nothing, or another side than asked: `NOT_IN_SIGHT` with what is there, nothing is pressed, and the player looks where it looked before. Then add one press to the key's counter, as `open_screen` does. With `hold_ticks`, also set the key down.
+4. Wait until the press has been read and the ticks are over. A press nobody read in 2 s is taken back: `KEY_NOT_READ`. With `hold_ticks` that is no error, because walking and jumping only ask whether the key is down; `press_read` says it.
 5. Let go of every key in a `finally`, also after an error.
 
 - `looking_at`: `{"type":"block","block":[x,y,z],"side":"up","is":"Block{minecraft:chest}[facing=north]"}`, `{"type":"entity","is":"entity.minecraft.cow","name":"Cow"}` or `{"type":"nothing"}`. It's what the game saw just before the press.

@@ -98,6 +98,49 @@ def test_typing_and_scrolling(setup):
     setup.run(work)
 
 
+def test_using_things_in_the_world(setup):
+    setup.world()
+
+    async def work(client):
+        await start(client)
+        used = await ok(client, 'mc_use', block=[1, -60, 2], side='up', sneak=True)
+        assert used['looking_at'] == {'type': 'nothing'} and used['press_read'] is True and used['held_ticks'] == 0
+        assert used['chat'] == ['The chest creaks'] and used['ticks_waited'] >= 10 and 'not_available' not in used['before'] | used['after']
+        found = await ok(client, 'mc_wait_log', text='creaks', limit_s=1, position=used['log_position'])
+        assert found['line'].endswith('The chest creaks')
+        await ok(client, 'mc_use', key='key.jump', hold_ticks=5, ticks=0)
+        assert clicks(setup, 'world-1') == [
+            {'key': 'key.use', 'block': [1, -60, 2], 'side': 'up', 'sneak': True, 'hold_ticks': 0},
+            {'key': 'key.jump', 'block': None, 'side': None, 'sneak': False, 'hold_ticks': 5}]
+        assert (await error(client, 'mc_use', block=[9, 9, 9]))['code'] == 'NOT_IN_SIGHT'
+        for word, wrong in {'block': [1, 2], 'side': 'left', 'hold_ticks': 201}.items():
+            await refused(client, 'mc_use', word, **{word: wrong})
+    setup.run(work)
+
+
+def test_calling_a_mod(setup):
+    setup.world(more="allowed_calls = ['com.example.mod']")
+    setup.profile('closed')
+
+    async def work(client):
+        assert (await start(client))['allowed_calls'] == ['com.example.mod']
+        done = await ok(client, 'mc_call', class_name='com.example.mod.Machine', method='add', args=[5, 'a', None, [1, 2, 3], 1.5], static_field='INSTANCE')
+        assert (done['value'], done['type']) == (5, 'java.lang.Integer') and 'log_position' in done
+        await ok(client, 'mc_call', field='energy', block_entity=[1, 2, 3], thread='client')
+        assert clicks(setup, 'world-1') == [
+            {'class': 'com.example.mod.Machine', 'method': 'add', 'args': [5, 'a', None, [1, 2, 3], 1.5], 'on': {'field': 'INSTANCE'}, 'thread': 'server'},
+            {'field': 'energy', 'on': {'block_entity': [1, 2, 3]}, 'thread': 'client'}]
+        for wrong in ({}, {'method': 'a', 'field': 'b', 'class_name': 'c'}, {'method': 'a'}, {'field': 'a', 'class_name': 'b', 'args': [1]},
+                      {'method': 'a', 'static_field': 'b'}, {'method': 'a', 'class_name': 'b', 'static_field': 'c', 'block_entity': [1, 2, 3]}):
+            assert (await error(client, 'mc_call', **wrong))['code'] == 'BAD_REQUEST', wrong
+        await refused(client, 'mc_call', 'thread', method='a', class_name='b', thread='render')
+        assert len(clicks(setup, 'world-1')) == 2
+        await ok(client, 'mc_stop')
+        await ok(client, 'mc_start', profile='closed')
+        assert (await error(client, 'mc_call', method='a', class_name='b'))['code'] == 'CALLS_NOT_ALLOWED'
+    setup.run(work)
+
+
 def test_clicks(setup):
     setup.profile()
 
@@ -300,7 +343,7 @@ def test_waiting_while_the_game_is_busy(setup):
 
 
 EVERY_ACTION = [('mc_command', {'command': 'list'}), ('mc_screen', {}), ('mc_open_screen', {'close': True}), ('mc_click', {'x': 1, 'y': 1}),
-                ('mc_type', {'text': 'a'}), ('mc_scroll', {}),
+                ('mc_type', {'text': 'a'}), ('mc_scroll', {}), ('mc_use', {}), ('mc_call', {'method': 'a', 'class_name': 'b'}),
                 ('mc_screenshot', {}), ('mc_read_chat', {'position': 0}), ('mc_wait_log', {'text': 'Loading', 'position': 0})]
 
 

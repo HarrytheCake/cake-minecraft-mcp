@@ -184,14 +184,39 @@ def type_in(game: GameHandle, text: str | None, key: str | None, shift: bool, ct
     return _act(game, 'type', ({'key': key} if text is None else {'text': text}) | {'shift': shift, 'ctrl': ctrl})
 
 
+def use(game: GameHandle, key: str, block: list[int] | None, side: str | None, sneak: bool, hold_ticks: int, ticks: int,
+        cancel: threading.Event) -> dict:
+    position = game.log.end()
+    result = _act(game, 'use', {'key': key, 'block': block, 'side': side, 'sneak': sneak, 'hold_ticks': hold_ticks})
+    try:
+        return result | _let_time_pass(game, ticks, cancel) | _chat_from(game, position) | {'log_position': position}
+    except BridgeError as e:
+        raise BridgeError(e.code, f'The key was pressed. After that: {e.message}', **e.details) from None
+
+
+def call(game: GameHandle, method: str | None, field: str | None, class_name: str | None, args: list, static_field: str | None,
+         block_entity: list[int] | None, thread: str) -> dict:
+    if (method is None) == (field is None):
+        raise BridgeError('BAD_REQUEST', 'Give exactly one of `method` and `field`.')
+    if field is not None and args:
+        raise BridgeError('BAD_REQUEST', 'A field takes no `args`. It is only read.')
+    if static_field is not None and block_entity is not None:
+        raise BridgeError('BAD_REQUEST', 'Give `static_field` or `block_entity`, not both.')
+    if class_name is None and block_entity is None:
+        raise BridgeError('BAD_REQUEST', 'Give `class_name`. Only with `block_entity` it can be left out.')
+    on = {'field': static_field} if static_field is not None else {'block_entity': block_entity} if block_entity is not None else None
+    given = {'class': class_name, 'method': method, 'field': field, 'args': args or None, 'on': on, 'thread': thread}
+    return _act(game, 'call', {name: value for name, value in given.items() if value is not None})
+
+
 def _act(game: GameHandle, operation: str, args: dict) -> dict:
     try:
         game.action_position = game.log.end()
     except BridgeError:
         game.action_position = 0  # only waiting for a log line needs the log
     result = game.call(operation, **args)
-    for status in (result['before'], result['after']):
-        status.pop('not_available', None)
+    for when in ('before', 'after'):
+        result.get(when, {}).pop('not_available', None)
     return result | {'log_position': game.action_position}
 
 

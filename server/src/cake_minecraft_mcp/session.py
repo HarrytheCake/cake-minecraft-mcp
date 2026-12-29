@@ -24,7 +24,7 @@ def create_session(home: Path, profile: Profile) -> tuple[str, Path, str]:
     (folder / 'session.json').write_text(json.dumps({
         'protocol': PROTOCOL, 'game_id': game_id, 'token': token,
         'mc_version': profile.mc_version, 'names': profile.names,
-        'options': profile.options}), encoding='utf-8')
+        'options': profile.options, 'allowed_calls': profile.allowed_calls}), encoding='utf-8')
     return game_id, folder, token
 
 

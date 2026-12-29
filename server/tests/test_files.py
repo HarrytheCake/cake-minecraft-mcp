@@ -114,13 +114,24 @@ def test_a_profile_with_a_world_and_jvm_arguments(tmp_path):
     (('names = "mojang"', 'names = "mojang"\nworld = ""'), 'world'),
     (('names = "mojang"', 'names = "mojang"\nallowed_jvm_args = "-D"'), 'allowed_jvm_args'),
     (('names = "mojang"', 'names = "mojang"\nallowed_jvm_args = ["-Da.", ""]'), 'allowed_jvm_args'),  # would allow everything
-])
+] + [(('names = "mojang"', f'names = "mojang"\nallowed_calls = {wrong}'), 'allowed_calls') for wrong in (
+    '"com.example"', '[1]', '[""]', '["com"]', '["com."]', '[".com.example"]', '["com..example"]', '["com.example*"]', '["java.lang.Runtime"]', '["javax.script"]',
+    '["sun.misc"]', '["jdk.internal"]', '["com.sun.jna"]', '["com.example", "java.lang"]', '["com.sun"]')])
 def test_bad_profiles(tmp_path, change, word):
     file = tmp_path / 'my-mod.toml'
     file.write_text(GOOD.format(project=tmp_path).replace(*change))
     with pytest.raises(BridgeError) as e:
         Profile.load(file)
     assert e.value.code == 'BAD_PROFILE' and word in str(e.value)
+
+
+def test_the_agent_learns_what_it_may_call(tmp_path):
+    file = tmp_path / 'my-mod.toml'
+    for entries, calls in (('', []), ("allowed_calls = ['com.example.mod', 'com.example.Other', 'javalin.a.', 'com.sunny.b']\n",
+                                      ['com.example.mod', 'com.example.Other', 'javalin.a', 'com.sunny.b'])):
+        file.write_text(GOOD.format(project=tmp_path) + entries)
+        _, folder, _ = create_session(tmp_path / 'home', Profile.load(file))
+        assert json.loads((folder / 'session.json').read_text())['allowed_calls'] == calls
 
 
 @pytest.mark.parametrize('entries, options', [
