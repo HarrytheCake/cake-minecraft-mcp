@@ -97,5 +97,5 @@ So that a newcomer needs no clone, no JDK 21 and no build ([mc-first-mod](https:
 
 - [x] `tools/build_release.py`: the agent jar, and the server as a Python package with that jar in it. `tools/try_wheel.py` starts it the way a user does
 - [x] `.github/workflows/release.yml`: a tag `v<version>` builds, tests on four Javas and makes a prerelease. Started by hand it only builds
-- [ ] Try the workflow by hand on GitHub, then the tag `v0.1.0`, both on the author's word
-- [ ] Then the README's new setup goes to `main`, and `SETUP.md` of the skills `mc-game-bridge` and `mc-first-mod` stops asking for a build
+- [x] The workflow by hand, then the tag `v0.1.0`: [released](https://github.com/HarrytheCake/cake-minecraft-mcp/releases/tag/v0.1.0) on 2026-12-29. The full session passed on 26.1.2 with the package that GitHub built
+- [x] The README has the new setup. After it, `SETUP.md` of the skills `mc-game-bridge` and `mc-first-mod` no longer asks for a build
