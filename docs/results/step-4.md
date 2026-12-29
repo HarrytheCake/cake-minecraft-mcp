@@ -1,6 +1,6 @@
 # Step 4: compared with today's method
 
-Work in progress. The three checks were written down before the bridge was tried on them.
+The three checks were written down before the bridge was tried on them. **Result: go on.** The bridge found the same problems with 3 game starts instead of 4, and without new test code.
 
 **Today's method:** a self-test written into the mod, started by a script (`smoke.py`) that waits for a line in the log, plus a picture of the window. One start runs one fixed list of steps.
 
@@ -34,3 +34,39 @@ The self-tests as they are, one start each, all passed:
 - **Check 2 stopped at the "Add a channel tab" screen.** Its Add button stays off until a name is typed, and the bridge couldn't type.
 
 So the bridge got two more tools before the checks went on: `mc_type` and `mc_scroll`.
+
+## Result
+
+New test code was written for today's method, so that it answers the three questions. Both ways ran on the same PC, one game at a time.
+
+| Check | Today's method | Bridge |
+|---|---|---|
+| 1 CakeBook, 8 pages × 3 languages | 1 start, 141 s, 52 new lines of Java | 1 start, 214 s, about 230 calls, most of them from a small script |
+| 2 CakeChat, hide the selected tab and bring it back | 2 starts, 74 + 81 s, 34 new lines | 1 start, 139 s, 33 calls |
+| 3 CakeDisplay, "Which mobs…" | 1 start, 73 s, 72 new lines | 1 start, 118 s, 48 calls |
+| Together | **4 starts, 158 lines** | **3 starts, no code in the mod** |
+
+What each found:
+
+| | Today's method | Bridge |
+|---|---|---|
+| The planted fault (an unknown key name on the zh_tw CakeWiki page) | In the picture | Found, before the answer was opened |
+| CakeChat works | Yes, at the second start | Yes |
+| CakeDisplay works | Yes | Yes |
+| CakeDisplay's red warning runs under the Done button | In the picture | Found |
+| A link to a heading opens at the top of the page | Not covered | Found, while looking for a way to scroll |
+
+## How far this can be trusted
+
+- **One start fewer is a small margin.** Today's method needed its fourth start because the new test had a mistake, not the mod. That is typical for new test code, but it's one case.
+- **The bridge's first try isn't counted.** It took two more starts, which stopped because scrolling and typing were missing.
+- **Today's method came second and wasn't blind.** By then the planted fault was known. The table says what its pictures show, not that somebody would have seen it.
+- **A dead link wouldn't have been seen in either way.** It looks like a good one. The bridge would have to click each link; code can check them all at once.
+- **The bridge is slower for long lists.** Each step is a call. For many pages of the same kind, code in the mod wins.
+- **Repeating is free with a self-test.** The bridge has to do its steps again, or a script has to.
+
+## What follows
+
+- Use the bridge for a new question about a feature, for looking around, and for following up on something odd without another start.
+- Keep self-tests for what must be checked again after every change.
+- The keys check in CakeBook needs the whole pack: in a dev client of one mod, the other mods' keys show as names.
