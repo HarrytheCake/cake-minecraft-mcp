@@ -3,14 +3,18 @@
     server/.venv/Scripts/python.exe tools/many_games.py <profile>@<heap> [<profile>@<heap> ...] [--rounds 2,4,8,12]
 
 For example fabric-1.20.4@768M forge-1.12.2@320M. The games are copies (`copy` of mc_start) of the profiles, taken in turn;
-a profile may be named more than once. Each needs a template world, a recorded start (one normal start that mc_stop ended)
-and `allowed_jvm_args = ["-Xm", "-XX:"]`. Windows only. When too little memory is left, no more games are started and the test goes on with those that run.
+a profile may be named more than once. They use the copies 81 to 92, which keep the settings of small games: tiny window,
+short view, no sound. Each profile needs a template world, a recorded start (one normal start that mc_stop ended) and, in
+`allowed_jvm_args`, the arguments that the script names if they are missing. Windows only. --first-test 7 begins with the
+seventh test. When too little memory is left, no more games are started and the test goes on with those that run; it then ends as
+NOT COMPLETE.
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
 import json
+import re
 import sys
 import threading
 import time
@@ -22,10 +26,12 @@ from full_session import Session, shades
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-from cake_minecraft_mcp.direct import copy_run_folder, in_copy
+from cake_minecraft_mcp.client import BridgeError
+from cake_minecraft_mcp.direct import DirectStart, copy_run_folder, in_copy
+from cake_minecraft_mcp.launcher import check_jvm_args
 from cake_minecraft_mcp.mcp_server import HOME
 from cake_minecraft_mcp.profile import load_by_name
-from cake_minecraft_mcp.system import free_memory
+from cake_minecraft_mcp.system import free_memory, is_same_process
 
 Y = 100
 SPOT = [0, Y, 3]
@@ -34,6 +40,8 @@ SMALL = {'overrideWidth': WIDTH, 'overrideHeight': HEIGHT, 'guiScale': 1, 'rende
          'enableVsync': 'false', 'soundCategory_master': 0.0, 'mipmapLevels': 0}
 COLOURS = ('white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'cyan', 'purple', 'blue', 'red')
 GB = 1 << 30
+FIRST_COPY = 81
+GOOD = ('title', 'menu', 'loading_world', 'in_world')
 # Little memory: one garbage collector thread, less compiled code, and a heap that shrinks again
 JVM = ['-Xms64M', '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25']
 # What the tests ask for, in the words of 1.12
@@ -49,12 +57,14 @@ class One(Session):
         super().__init__(client)
         self.number, self.game, self.old = number, game, started['minecraft'].startswith('1.12')
         self.log: list[str] = []
+        self.errors, self.pid, self.stopped = 0, 0, False
+        self.run_folder = Path(started['run_folder'])
         self.about = f'{started["minecraft"]} {started["loader"]}'
 
     async def call(self, tool: str, **args) -> dict:
         result = await super().call(tool, game=self.game, **args)
-        if result.get('game', self.game) != self.game:
-            self.check('the answer comes from the right game', False, result)
+        found = result.get('new_errors') or result.get('error', {}).get('new_errors') or {}
+        self.errors += len(found.get('lines', [])) + found.get('more', 0)
         return result
 
     def check(self, what: str, ok: bool, seen: object = None) -> None:
@@ -82,10 +92,20 @@ class One(Session):
             await anyio.sleep(0.5)
         return False
 
-    async def pigs(self) -> bool:
+    async def pigs(self) -> bool | None:
+        """Close to the player. None: no answer, which is neither."""
         if self.old:
-            return 'Found' in await self.chat('testfor @e[type=pig]')
-        return 'it is so' in await self.chat('execute if entity @e[type=pig] run say it is so')
+            found = await self.chat('testfor @e[type=pig,r=8]')
+            return True if 'Found' in found else False if 'found nothing' in found else None
+        found = await self.chat('execute if entity @e[type=pig,distance=..8]')
+        return True if 'Test passed' in found else False if 'Test failed' in found else None
+
+    async def holds(self, block: str, slot: int, item: str) -> bool:
+        """Asks the world what is in a slot of the chest or furnace."""
+        items = f'Items[{{Slot:{slot}b,id:"minecraft:{item}"}}]'
+        if self.old:
+            return 'Successfully found' in await self.chat(f'testforblock 0 {Y} 3 {block} -1 {{Items:[{{Slot:{slot}b,id:"minecraft:{item}"}}]}}')
+        return 'it is so' in await self.chat(f'execute if data block 0 {Y} 3 {items} run say it is so')
 
     async def has(self, item: str, count: int) -> tuple[bool, str]:
         """Whether the player has that many."""
@@ -116,7 +136,7 @@ async def chest(s: One) -> None:
     stone = [slot['id'] for slot in (await s.slots()).values() if slot.get('item') == 'minecraft:stone']
     await s.call('click', target=stone[0] if stone else 'none', shift=True)
     found = await s.slot(0, 'stone')
-    s.check('a stack goes into the chest', found.get('count') == s.number, found)
+    s.check('a stack goes into the chest', found.get('count') == s.number and await s.holds('chest', 0, 'stone'), found)
 
 
 async def crafting(s: One) -> None:
@@ -134,7 +154,7 @@ async def furnace(s: One) -> None:
     await s.put('raw_iron', 0)
     await s.put('coal', 1)
     found = await s.slot(2, 'iron_ingot')
-    s.check('the furnace makes an ingot', found.get('count') == 1, found)
+    s.check('the furnace makes an ingot', found.get('count') == 1 and (await s.holds('furnace', 2, 'iron_ingot') or await s.holds('lit_furnace', 2, 'iron_ingot')), found)
 
 
 async def bow(s: One) -> None:
@@ -197,10 +217,10 @@ async def options(s: One) -> None:
 
 async def egg(s: One) -> None:
     await s.commands(f'give @p {s.name("pig_spawn_egg")}')
-    none = not await s.pigs()
+    before = await s.pigs()
     await s.call('use', block=[0, Y - 1, 3], side='up')
     await anyio.sleep(1)
-    s.check('the egg brings a pig', none and await s.pigs(), none)
+    s.check('the egg brings a pig', before is False and await s.pigs() is True, before)
 
 
 async def bucket(s: One) -> None:
@@ -212,23 +232,33 @@ async def bucket(s: One) -> None:
 TESTS = (chest, crafting, furnace, bow, lever, door, anvil, walking, eating, options, egg, bucket)
 
 
+async def guarded(s: One, work, *args) -> None:
+    """One game's trouble must not hide the results of the others."""
+    try:
+        await work(s, *args)
+    except Exception as e:
+        s.check('the test goes on to its end', False, f'{type(e).__name__}: {e}')
+
+
 async def one_game(s: One, test) -> None:
     """Its own test, with a mark in the chat that must not show up in any other game."""
-    try:
-        floor = f'concrete {s.number - 1}' if s.old else f'{COLOURS[s.number - 1]}_concrete'
-        await s.commands('gamemode creative', f'tp @p 0.5 {Y} 0.5 0 0', f'fill -4 {Y - 1} -4 4 {Y - 1} 6 {floor}',
-                         f'fill -4 {Y} -4 4 {Y + 4} 6 air', f'tp @p 0.5 {Y} 0.5 0 0', 'clear @p')
-        await s.call('command', command=f'say mark <{s.number}>')
-        await test(s)
-        await s.close()
-        r = await s.call('screenshot')
-        s.check('a picture of the world', r.get('width') == WIDTH and shades(r['path']) > 20, r)
-    except (KeyError, IndexError, TypeError) as e:
-        s.check('the test goes on to its end', False, f'{type(e).__name__}: {e} in line {e.__traceback__.tb_next.tb_lineno}')
+    floor = f'concrete {s.number - 1}' if s.old else f'{COLOURS[s.number - 1]}_concrete'
+    await s.commands('gamemode creative', f'tp @p 0.5 {Y} 0.5 0 0', f'fill -4 {Y - 1} -4 4 {Y - 1} 6 {floor}',
+                     f'fill -4 {Y} -4 4 {Y + 4} 6 air', f'tp @p 0.5 {Y} 0.5 0 0', 'clear @p')
+    await s.call('command', command=f'say mark <{s.number}>')
+    await test(s)
+    await s.close()
+    r = await s.call('screenshot')
+    s.check('a picture from its own folder', (r.get('width'), r.get('height')) == (WIDTH, HEIGHT) and shades(r['path']) > 20
+            and Path(r['path']).is_relative_to(s.run_folder), r)
 
 
 async def alone(s: One) -> None:
-    lines = (await s.call('read_chat', position=0)).get('chat', [])
+    lines, position, more = [], 0, True
+    while more:
+        r = await s.call('read_chat', position=position)
+        lines += r.get('chat', [])
+        position, more = r.get('position', 0), r.get('more', False)
     marks = [line for line in lines if 'mark <' in line]
     s.check('only its own mark is in its chat', len(marks) == 1 and f'mark <{s.number}>' in marks[0], marks)
 
@@ -238,19 +268,25 @@ class Counters(ctypes.Structure):
         'peak_working', 'working', 'a', 'b', 'c', 'd', 'page_file', 'peak_page_file', 'private')]
 
 
-def windows_of_games() -> dict[int, int]:
-    """Process -> window, of every Java program with a window of a game."""
-    user32, found = ctypes.WinDLL('user32'), {}
-    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+def process_of(game: str) -> int:
+    """From the game's own report, or 0. A title or a new window alone could belong to another program."""
+    try:
+        info = json.loads((HOME / 'sessions' / game / 'game.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return 0
+    return info['pid'] if is_same_process(info['pid'], info['started_ms']) else 0
+
+
+def windows_of(pid: int) -> list[int]:
+    user32, found = ctypes.WinDLL('user32'), []
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 
     def note(window, _):
-        title, owner = ctypes.create_unicode_buffer(200), wintypes.DWORD()
-        user32.GetWindowTextW(window, title, 200)
+        owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-        if user32.IsWindowVisible(window) and title.value.startswith('Minecraft'):
-            found[owner.value] = window
+        if pid and owner.value == pid and user32.IsWindowVisible(window):
+            found.append(window)
         return True
 
     user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(note), 0)
@@ -290,6 +326,7 @@ class Watch:
 
     def __init__(self, client: Client):
         self.client, self.least, self.status, self.bad = client, free_memory(), [], []
+        self.games: set[str] = set()  # those that are ready
         self._end = threading.Event()
         threading.Thread(target=self._memory, daemon=True).start()
 
@@ -297,12 +334,18 @@ class Watch:
         while not self._end.wait(0.5):
             self.least = min(self.least, free_memory())
 
+    async def ask(self) -> None:
+        begin = time.monotonic()
+        try:
+            r = (await self.client.call_tool('mc_status', {})).structured_content or {}
+        finally:  # also counts a request that is still open at the end
+            self.status.append(time.monotonic() - begin)
+        self.bad += [(one['game'], one['state']) for one in r.get('games', []) + r.get('ended', [])
+                     if one['game'] in self.games and one['state'] not in GOOD]
+
     async def run(self) -> None:
         while True:
-            begin = time.monotonic()
-            games = ((await self.client.call_tool('mc_status', {})).structured_content or {}).get('games', [])
-            self.status.append(time.monotonic() - begin)
-            self.bad += [(one['game'], one['state']) for one in games if one['state'] in ('not_responding', 'crashed', 'not_running', 'unknown')]
+            await self.ask()
             await anyio.sleep(1)
 
     def close(self) -> None:
@@ -314,89 +357,113 @@ def prepare(profile_name: str, copy: int) -> None:
     run_dir = in_copy(HOME, original, copy).run_dir
     copy_run_folder(original, run_dir, threading.Event())
     path = run_dir / 'options.txt'
-    lines = [line for line in path.read_text(encoding='utf-8').splitlines() if line.split(':')[0] not in SMALL] if path.exists() else []
-    path.write_text('\n'.join(lines + [f'{key}:{value}' for key, value in SMALL.items()]) + '\n', encoding='utf-8')
+    lines = path.read_bytes().splitlines() if path.exists() else []  # bytes: 1.12 writes the PC's own encoding
+    kept = [line for line in lines if line.split(b':')[0].decode('ascii', 'replace') not in SMALL]
+    path.write_bytes(b'\n'.join(kept + [f'{key}:{value}'.encode() for key, value in SMALL.items()]) + b'\n')
 
 
-async def round_of(client: Client, wanted: int, profiles: list[str]) -> tuple[int, bool]:
-    """The number of failed checks, and whether all games could run."""
-    free, watch, running, enough = free_memory(), Watch(client), [], True
-    print(f'== {wanted} games. Free memory: {free / GB:.1f} GB', flush=True)
-    failed = 0
-    async with anyio.create_task_group() as background:
-        background.start_soon(watch.run)
-        try:
-            for number in range(1, wanted + 1):
-                asked = [profiles[one % len(profiles)].partition('@') for one in range(number)]
-                profile, _, heap = asked[-1]
-                copy = [one[0] for one in asked].count(profile)
-                await anyio.to_thread.run_sync(prepare, profile, copy)
-                before = windows_of_games()
-                r = (await client.call_tool('mc_start', dict(profile=profile, copy=copy, open_world=True, ignore_input=True,
-                                                             jvm_args=[*JVM, f'-Xmx{heap}']))).structured_content or {}
-                if 'error' in r:
-                    enough = False
-                    failed += r['error']['code'] != 'NOT_ENOUGH_MEMORY'
-                    print(f'game {number} {profile}: {r["error"]["code"]}: {r["error"]["message"][:300]}', flush=True)
-                    break
-                s = One(client, number, r['game'], r)
-                running.append(s)
-                new = {pid: window for pid, window in windows_of_games().items() if pid not in before}
-                s.pid = next(iter(new), 0)
-                for window in new.values():
-                    place(window, number)
-                print(f'game {number:2} {s.about:16} ready after {r["seconds"]:5.1f} s, free {free_memory() / GB:.1f} GB', flush=True)
-            loaded, begin = free_memory(), time.monotonic()
-            async with anyio.create_task_group() as tests:
-                for s in running:
-                    tests.start_soon(one_game, s, TESTS[s.number - 1])
-            took = time.monotonic() - begin
-            async with anyio.create_task_group() as marks:
-                for s in running:
-                    marks.start_soon(alone, s)
-            for s in running:
-                print(f'game {s.number:2} {s.about:16} {memory_of(s.pid):.1f} GB  ' + '; '.join(s.log), flush=True)
-                failed += len(s.failed)
-            print(f'{len(running)} tests at once in {took:.0f} s. Free with all games open {loaded / GB:.1f} GB, least {watch.least / GB:.1f} GB')
-        finally:
-            background.cancel_scope.cancel()
-            watch.close()
-    stops: dict[int, dict] = {}
+async def start(client: Client, number: int, profiles: list[str]) -> One | None:
+    """None if there isn't enough memory for another game. Any other problem is an error."""
+    asked = [profiles[one % len(profiles)].partition('@') for one in range(number)]
+    profile, _, heap = asked[-1]
+    copy = FIRST_COPY - 1 + [one[0] for one in asked].count(profile)
+    await anyio.to_thread.run_sync(prepare, profile, copy)
+    r = (await client.call_tool('mc_start', dict(profile=profile, copy=copy, open_world=True, ignore_input=True,
+                                                 jvm_args=[*JVM, f'-Xmx{heap}']))).structured_content or {}
+    if error := r.get('error'):
+        print(f'game {number} {profile}: {error["code"]}: {error["message"][:300]}', flush=True)
+        if error['code'] == 'NOT_ENOUGH_MEMORY':
+            return None
+        raise RuntimeError(f'game {number} did not start')
+    s = One(client, number, r['game'], r)
+    s.pid = process_of(s.game)
+    for window in windows_of(s.pid):
+        place(window, number)
+    print(f'game {number:2} {s.about:16} ready after {r["seconds"]:5.1f} s, free {free_memory() / GB:.1f} GB', flush=True)
+    return s
 
-    async def stop(s: One) -> None:
-        stops[s.number] = (await client.call_tool('mc_stop', {'game': s.game})).structured_content or {}
 
-    async with anyio.create_task_group() as stopping:
+async def together(running: list[One], first_test: int, watch: Watch) -> None:
+    loaded, begin = free_memory(), time.monotonic()
+    async with anyio.create_task_group() as tests:
         for s in running:
-            stopping.start_soon(stop, s)
-    for number, r in sorted(stops.items()):
-        if r.get('result') != 'closed_by_itself':
-            failed += 1
-            print(f'FAIL game {number} at its stop: {json.dumps(r)[:500]}', flush=True)
+            tests.start_soon(guarded, s, one_game, TESTS[(s.number + first_test - 2) % len(TESTS)])
+    took = time.monotonic() - begin
+    async with anyio.create_task_group() as marks:
+        for s in running:
+            marks.start_soon(guarded, s, alone)
+    for s in running:
+        errors = f'; {s.errors} error lines in its log' if s.errors else ''
+        print(f'game {s.number:2} {s.about:16} {memory_of(s.pid):.1f} GB  {"; ".join(s.log)}{errors}', flush=True)
+    print(f'{len(running)} tests at once in {took:.0f} s. Free with all games open {loaded / GB:.1f} GB, least {watch.least / GB:.1f} GB')
+
+
+async def stop(client: Client, s: One) -> None:
+    r = (await client.call_tool('mc_stop', {'game': s.game})).structured_content or {}
+    s.stopped = r.get('result') == 'closed_by_itself'
+    if not s.stopped:
+        print(f'FAIL game {s.number} at its stop: {json.dumps(r)[:500]}', flush=True)
+
+
+async def round_of(client: Client, wanted: int, profiles: list[str], first_test: int) -> bool:
+    """Whether everything was right, with all the games that were asked for."""
+    watch, running = Watch(client), []
+    print(f'== {wanted} games. Free memory: {free_memory() / GB:.1f} GB', flush=True)
+    try:
+        async with anyio.create_task_group() as background:
+            background.start_soon(watch.run)
+            while len(running) < wanted and (s := await start(client, len(running) + 1, profiles)):
+                running.append(s)
+                watch.games.add(s.game)
+            await together(running, first_test, watch)
+            with anyio.move_on_after(3):
+                await watch.ask()  # nothing may have ended since the last one
+            background.cancel_scope.cancel()
+    finally:
+        watch.close()
+        with anyio.CancelScope(shield=True):
+            async with anyio.create_task_group() as stopping:
+                for s in running:
+                    stopping.start_soon(stop, client, s)
     slow = [seconds for seconds in watch.status if seconds > 2]
     print(f'mc_status: {len(watch.status)} calls, slowest {max(watch.status, default=0):.2f} s, {len(slow)} over 2 s. Bad states: {watch.bad[:5]}')
-    failed += len(slow) + len(watch.bad)
-    print(f'{len(running)} of {wanted} games, {failed} failed\n', flush=True)
-    return failed, enough
+    failed = sum(len(s.failed) + (not s.stopped) + (len(s.log) != 3) for s in running) + len(slow) + len(watch.bad)
+    complete = len(running) == wanted
+    print(f'{len(running)} of {wanted} games, {failed} failed{"" if complete else ", NOT COMPLETE"}\n', flush=True)
+    return complete and not failed
 
 
-async def main(profiles: list[str], rounds: list[int]) -> int:
-    failed = 0
+async def main(profiles: list[str], rounds: list[int], first_test: int) -> bool:
+    for one in profiles:  # before the first game starts
+        profile = load_by_name(HOME / 'profiles', one.partition('@')[0])
+        check_jvm_args(profile, [*JVM, f'-Xmx{one.partition("@")[2]}'])
+        DirectStart(HOME, profile)
+        if not profile.world:
+            raise SystemExit(f'{profile.name} has no template world.')
     async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', '12'])) as client:
         for wanted in rounds:
-            bad, enough = await round_of(client, wanted, profiles)
-            failed += bad
-            if not enough or bad:
-                break
+            if not await round_of(client, wanted, profiles, first_test):
+                return False
             await anyio.sleep(3)
-    return failed
+    return True
+
+
+def with_heap(text: str) -> str:
+    if not re.fullmatch(r'[^@]+@\d+[MG]', text):
+        raise argparse.ArgumentTypeError(f'{text}: name and heap are needed, such as fabric-1.20.4@768M')
+    return text
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('profiles', nargs='+', type=lambda text: text if text.partition('@')[2] else parser.error(f'{text}: the heap is missing, such as {text}@768M'))
+    parser.add_argument('profiles', nargs='+', type=with_heap)
     parser.add_argument('--rounds', default='2,4,8,12')
+    parser.add_argument('--first-test', type=int, default=1, choices=range(1, 13), metavar='1-12', help='the test of the first game')
     given = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     ctypes.WinDLL('user32').SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels, like the games
-    sys.exit(min(anyio.run(main, given.profiles, [int(one) for one in given.rounds.split(',')]), 100))
+    try:
+        done = anyio.run(main, given.profiles, [int(one) for one in given.rounds.split(',')], given.first_test)
+    except BridgeError as e:
+        sys.exit(str(e))
+    sys.exit(0 if done else 1)

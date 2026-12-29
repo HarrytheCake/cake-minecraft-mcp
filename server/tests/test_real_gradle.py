@@ -114,6 +114,12 @@ def test_arguments_arrive_unchanged(start, tmp_path, text):
     assert seen == ['showing', '--quickPlaySingleplayer', WORLD, text]  # the task's own argument is still there
 
 
+def test_the_short_form_of_a_task_is_refused_at_once(start):
+    with pytest.raises(BridgeError) as e:
+        start(task=':show')  # Gradle would run :showing, but without the agent
+    assert e.value.code == 'BUILD_FAILED' and 'full path of the task' in e.value.message
+
+
 def test_ours_come_after_those_a_plugin_adds_late(start, tmp_path):
     with pytest.raises(BridgeError, match='GAME_ENDED_EARLY'):
         start(task=':lateShowing', open_world=True, jvm_args=['-Dmymod.text=mine'])

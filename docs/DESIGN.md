@@ -299,6 +299,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, but the screens that lead onto a server (server list, direct connection, adding a server) can only be closed. A mod's own way onto a server isn't recognised; there, only the status and stopping the game are left.
 - **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds or ask about one (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
 - **Java calls** reach only classes that the profile lists.
+- **JVM arguments** must begin like an entry of the profile. Four are always refused, because Java would run a command or read more arguments from a file: `OnError`, `OnOutOfMemoryError`, `Flags` and `VMOptionsFile`.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 
@@ -329,7 +330,7 @@ agent/
 server/        Python package cake_minecraft_mcp: MCP tools, profiles, launcher, log reader
 protocol/      example requests and replies, tested by both sides
 testbeds/      smallest possible mod project per supported version and loader; two have KubeJS, one a mod for `mc_use` and `mc_call`
-tools/         names check, and one full session in the real game
+tools/         names check, one full session in the real game, and many games at once
 docs/
 ```
 
@@ -348,6 +349,7 @@ docs/
 | Shared examples | Both sides read the same files in `protocol/` | Every change |
 | Names check | Every release from 1.12, without starting the game | Every change to names |
 | In game | One full session with every tool: `tools/full_session.py` | Each supported version before a release |
+| In many games | Up to twelve at once, each with a test of its own: `tools/many_games.py` | After changes to the launcher or to what several games share |
 
 Checks that must **fail** correctly: wrong token, agent without a session, missing name, a click after the screen changed, a multiplayer connection, a frozen game, a crash during a call.
 

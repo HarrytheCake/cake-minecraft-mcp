@@ -79,7 +79,7 @@ uv run --project server python -m cake_minecraft_mcp.probe path/to/profile.toml 
 
 Give two profiles to test two games at once.
 
-Many small games at once, each with a test of its own, up to twelve ([result](docs/results/step-8.md)):
+Many small games at once, each with a test of its own, up to twelve. [The result](docs/results/step-8.md#try-it) says what the profile needs:
 
 ```
 uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,4,8,12
@@ -93,7 +93,7 @@ uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,
 - **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused, and the screens that lead onto one can only be closed.
 - Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it. Delete the marker to keep that world: then the bridge leaves it alone.
 - **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. The tools can't set it.
-- A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.
+- A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`. Those that make Java run a command or read more arguments from a file are always refused.
 - `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.

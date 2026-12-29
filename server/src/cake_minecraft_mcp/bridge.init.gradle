@@ -1,5 +1,13 @@
 // Adds the bridge agent and one start's own arguments to one run task. Values come from environment variables, so
 // nothing is ever split.
+if (gradle.parent == null) {
+	gradle.taskGraph.whenReady { graph ->
+		def path = System.getenv('CAKE_MINECRAFT_MCP_TASK')
+		if (!graph.hasTask(path)) { // Gradle also takes short forms, but then the agent would never be added
+			throw new GradleException("The bridge can't start ${path}. `task` in the profile must be the full path of the task that starts the client, such as :runClient.")
+		}
+	}
+}
 gradle.allprojects { p ->
 	p.tasks.configureEach { t ->
 		if (t.path != System.getenv('CAKE_MINECRAFT_MCP_TASK')) return

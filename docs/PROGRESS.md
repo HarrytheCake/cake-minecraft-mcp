@@ -10,7 +10,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 5 `mc_use` and `mc_call` | Done, [result](results/step-5.md). Reviewed, findings fixed, pushed |
 | 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
 | 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. No pull request yet |
-| 8 Twelve-game test | Run, [result](results/step-8.md): twelve games pass. Review is next |
+| 8 Twelve-game test | Done, [result](results/step-8.md): twelve games of 1.12.2 pass, and eight of the five versions. Reviewed, findings fixed, pushed |
 
 ## Step 4: compare with today's method
 
@@ -68,5 +68,5 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 - [x] 8a Direct start without Gradle, run folders of their own, more than two games (`--max-games`). Tried on 1.20.4 Fabric and 1.20.1 Forge
 - [x] 8b Memory needed for each game (0.6 GB on 1.12.2, 1.0 to 1.4 GB on newer versions) and settings for small games, in `tools/many_games.py`
-- [x] 8c 2, 4, 8, then 12 games, each with its own test. Twelve of 1.12.2 and eight of all five versions passed; of 1.20 and newer alone, six fit
-- [ ] 8d `results/step-8.md` (written), review, fixes, push
+- [x] 8c 2, 4, 8, then 12 games, each with its own test. Twelve of 1.12.2 and eight of the five versions passed; of 1.20 and newer alone, six fit
+- [x] 8d `results/step-8.md`, fresh review, fixes ([list](results/step-8.md#what-the-review-found)), push

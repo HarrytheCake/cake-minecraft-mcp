@@ -169,7 +169,7 @@ class AgentTest {
 		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
 		Map<?, ?> error = (Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
 		assertEquals("NOT_ON_THIS_VERSION", error.get("code"));
-		assertTrue(error.get("message").toString().contains("Yarn"), error.toString());
+		assertTrue(error.get("message").toString().contains("officialMojangMappings()"), error.toString());
 	}
 
 	@Test

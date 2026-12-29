@@ -32,6 +32,10 @@ CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending th
 WORLD_WAIT_S = 20  # the title may show for a moment before the world loads; a question to the player stays
 
 
+# Whatever the profile allows: with these an agent could start any program
+RUNS_SOMETHING = re.compile(r'-XX:(OnError|OnOutOfMemoryError|Flags|VMOptionsFile)\b')
+
+
 def has_quick_play(version: str) -> bool:
     """Whether the game itself can start with a world. On 1.12 the agent opens it."""
     number = re.match(r'(\d+)\.(\d+)', version)
@@ -47,6 +51,8 @@ def check_jvm_args(profile: Profile, args: Sequence[str]) -> None:
         if '"' in arg or not arg.isascii() or not arg.isprintable():  # Java on Windows would split or change these
             raise BridgeError('JVM_ARG_REFUSED', f'{arg[:200]} can\'t be passed on unchanged: use only ASCII characters, without " '
                                                  f'or line breaks.')
+        if RUNS_SOMETHING.match(arg):
+            raise BridgeError('JVM_ARG_REFUSED', f'{arg[:200]} is never allowed: Java would run a command or read more arguments from a file.')
         if not arg.startswith(profile.allowed_jvm_args):
             allowed = ', '.join(profile.allowed_jvm_args) or 'none'
             raise BridgeError('JVM_ARG_REFUSED', f'The profile {profile.name} doesn\'t allow {arg[:200]}. Allowed beginnings: '

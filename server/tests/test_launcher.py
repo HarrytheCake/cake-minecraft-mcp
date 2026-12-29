@@ -255,6 +255,11 @@ def test_extra_jvm_arguments(setup):
     (('-Dmymod.',), ['-Dmymod.a=1" -javaagent:evil.jar "']),  # Java would start with two arguments
     (('-Dmymod.',), ['-Dmymod.a=中文']),  # would arrive as ??
     (('-Dmymod.',), ['-Dmymod.a=1\n-javaagent:evil.jar']),
+    (('-XX:',), ['-XX:OnOutOfMemoryError=evil.bat']),  # Java would run it
+    (('-X',), ['-XX:OnError=evil.bat']),
+    (('-XX:',), ['-XX:OnError:=evil.bat']),
+    (('-XX:',), ['-XX:Flags=evil.txt']),  # a file with more arguments
+    (('-XX:',), ['-XX:VMOptionsFile=evil.txt']),
 ])
 def test_jvm_arguments_the_profile_does_not_allow(setup, allowed, args):
     launcher, profile = setup()
