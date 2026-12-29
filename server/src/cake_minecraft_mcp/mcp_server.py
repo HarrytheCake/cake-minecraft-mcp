@@ -33,8 +33,9 @@ WATCH_S = 2  # how soon a game the author closed gives back its slot
 ENDED_SHOWN = 5
 # Version, loader and names with which a full session of every tool has passed in the real game: tools/full_session.py
 SUPPORTED = {('1.12.2', 'forge', 'mcp'), ('1.20.1', 'forge', 'mojang'), ('1.21.1', 'neoforge', 'mojang'),
-             *((version, 'fabric', 'mojang') for version in ('1.16.5', '1.17.1', '1.18.2', '1.19', '1.19.2', '1.20.4', '1.21.11', '26.1.2', '26.4.1')),
-             *((version, 'fabric', 'yarn') for version in ('1.16.5', '1.20.4', '1.21.11'))}
+             *((version, 'fabric', 'mojang') for version in ('1.16.5', '1.17.1', '1.18.2', '1.19', '1.19.2', '1.19.4', '1.20.4',
+                                                             '1.21.8', '1.21.10', '1.21.11', '26.1.2', '26.4.1')),
+             *((version, 'fabric', 'yarn') for version in ('1.16.5', '1.20.1', '1.20.4', '1.21.1', '1.21.11'))}
 
 log = logging.getLogger('cake_minecraft_mcp')
 

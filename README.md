@@ -12,17 +12,17 @@ Every tool passed a full session in the real game on these:
 |---|---|---|---|
 | 1.12.2 | Forge | 8 | LWJGL 2 |
 | 1.16.5 | Fabric | 8 | GLFW |
-| 1.17.1, 1.18.2, 1.19, 1.19.2 | Fabric | 17 | GLFW |
+| 1.17.1, 1.18.2, 1.19, 1.19.2, 1.19.4 | Fabric | 17 | GLFW |
 | 1.20.1 | Forge | 17 | GLFW |
 | 1.20.4 | Fabric | 17 or newer | GLFW |
 | 1.21.1 | NeoForge | 21 | GLFW |
-| 1.21.11 | Fabric | 21 | GLFW |
+| 1.21.8, 1.21.10, 1.21.11 | Fabric | 21 | GLFW |
 | 26.1.2 | Fabric | 25 | GLFW |
 | 26.4.1 | Fabric | 25 | SDL, Vulkan |
 
 **Every other release from 1.16 on, and 1.12 to 1.12.2,** should work too, on any of the three loaders, but `mc_status` calls them "unverified": all names exist there, and nobody has run it. 1.13 to 1.15.2 don't work yet. The same jar runs on all of them.
 
-**Names.** Your project may use Mojang's names, Yarn's (Fabric, 1.16 to 1.21.11), or MCP names on 1.12. Say which with `names` in the profile. The full session with Yarn's ran on 1.16.5, 1.20.4 and 1.21.11. [Results](docs/results/step-9.md)
+**Names.** Your project may use Mojang's names, Yarn's (Fabric, 1.16 to 1.21.11), or MCP names on 1.12. Say which with `names` in the profile. The full session with Yarn's ran on 1.16.5, 1.20.1, 1.20.4, 1.21.1 and 1.21.11. [Results](docs/results/step-9.md)
 
 ## How it works
 

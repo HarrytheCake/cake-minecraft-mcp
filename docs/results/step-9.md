@@ -18,26 +18,27 @@ Before this step it was 1.12 – 1.12.2, 1.19.3 – 1.21.5 and 26.2 – 26.4.1.
 
 ## In the real game
 
-`tools/full_session.py`, 28 checks with every tool, on Fabric. These ten passed without a failure, and `mc_status` calls them "supported":
+`tools/full_session.py`, 28 checks with every tool, on Fabric. These fifteen passed without a failure, and `mc_status` calls them "supported":
 
 | Minecraft | Names | Ready after |
 |---|---|---|
 | 1.16.5 | Mojang | 53 s |
-| 1.16.5 | Yarn | 37 s |
+| 1.16.5 | Yarn | 42 s |
 | 1.17.1 | Mojang | 60 s |
 | 1.18.2 | Mojang | 55 s |
 | 1.19 | Mojang | 68 s |
 | 1.19.2 | Mojang | 72 s |
+| 1.19.4 | Mojang | 62 s |
+| 1.20.1 | Yarn | 48 s |
 | 1.20.4 | Yarn | 34 s |
+| 1.21.1 | Yarn | 48 s |
+| 1.21.8 | Mojang | 56 s |
+| 1.21.10 | Mojang | 61 s |
 | 1.21.11 | Mojang | 53 s |
-| 1.21.11 | Yarn | 52 s |
+| 1.21.11 | Yarn | 47 s |
 | 26.1.2 | Mojang | 32 s |
 
-The two Yarn files of 1.16.5 and 1.21.11 got more screens to refuse after their session; the names check has read them since, the game hasn't.
-
-**Not run yet,** because the PC had too little free memory: 1.19.4, 1.21.8 and 1.21.10 with Mojang's names, 1.20.1 and 1.21.1 with Yarn's. They stay "unverified".
-
-Of the five versions from before, 1.20.4 passed again with the changed agent. 1.12.2, 1.20.1, 1.21.1 and 26.4.1 still have to.
+The five versions from before passed again with the changed agent: 1.12.2 and 1.20.1 on Forge, 1.20.4 and 26.4.1 on Fabric, 1.21.1 on NeoForge.
 
 ## What differs between the versions
 
@@ -59,7 +60,7 @@ Most of it is only another name. Four things needed code in the agent, each with
 
 ## Known limits
 
-- **The template world must fit the version.** For a world from a much older version the game asks about a backup first (seen on 26.1.2 with a world from 1.21.1). The bridge leaves that question to the author, and the start fails with `WORLD_NOT_OPENED`. Worlds from 1.12.2 opened without a question on 1.16.5 to 1.19.2, and one from 1.21.1 on 1.21.11.
+- **The template world must fit the version.** For a world from a much older version the game asks about a backup first (seen on 26.1.2 with a world from 1.21.1). The bridge leaves that question to the author, and the start fails with `WORLD_NOT_OPENED`. Worlds from 1.12.2 opened without a question on 1.16.5 to 1.19.4, and one from 1.21.1 on 1.21.8 to 1.21.11.
 - The new versions ran on Fabric only. Forge and NeoForge use the same names, but there the bridge says "unverified".
 - MCP names on 1.16, which some Forge projects still have, don't work.
 

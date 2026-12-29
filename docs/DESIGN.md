@@ -136,7 +136,7 @@ An automatic check compares the names files with **every** release from 1.12, wi
 | 1.20.1 | Forge | Archaeology, Star Technology CE |
 | 1.21.1 | NeoForge | Pig universe mods |
 
-[Step 9](results/step-9.md) added 1.16.5, 1.17.1, 1.18.2, 1.19, 1.19.2, 1.21.11 and 26.1.2 on Fabric, and Yarn's names on 1.16.5, 1.20.4 and 1.21.11. Older Forge versions (1.16.5, 1.18.2, 1.19.2) are unverified until somebody needs them.
+[Step 9](results/step-9.md) added 1.16.5, 1.17.1, 1.18.2, 1.19, 1.19.2, 1.19.4, 1.21.8, 1.21.10, 1.21.11 and 26.1.2 on Fabric, and Yarn's names on 1.16.5, 1.20.1, 1.20.4, 1.21.1 and 1.21.11. Older Forge versions (1.16.5, 1.18.2, 1.19.2) are unverified until somebody needs them.
 
 ## Tools
 
