@@ -98,10 +98,11 @@ final class ScreenReader {
 	static void check(Game game) {
 		Names names = game.names();
 		String[] paths = {"container.children", "widget.text", "widget.x", "widget.y", "widget.width", "widget.height", "widget.active",
-				"widget.visible", "textbox.value", "list.row_left", "list.row_width", "list.row_height", "row.text", "inventory.left",
+				"widget.visible", "textbox.value", "list.row_left", "list.row_width", "row.text", "inventory.left",
 				"inventory.top", "inventory.slots", "slot.x", "slot.y", "slot.active", "slot.empty", "slot.item", "slot.name", "slot.count"};
 		for (String path : paths) names.check(game.type(path.substring(0, path.indexOf('.')) + ".class"), path);
 		names.checkCall(game.type("list.class"), "list.row_top", int.class);
+		names.checkCall(game.type("list.class"), "list.row_bottom", int.class);
 	}
 
 	private interface Work {
@@ -185,11 +186,10 @@ final class ScreenReader {
 		if (shown.isEmpty()) return;
 		int left = number(list, parent, "list.row_left");
 		int right = left + number(list, parent, "list.row_width");
-		int height = number(list, parent, "list.row_height");
 		int index = 0;
 		for (Object entry : childrenOf(parent)) {
-			int top = (Integer) names.call(list, parent, "list.row_top", index++);
-			Area area = new Area(left, top, right, top + height);
+			int top = (Integer) names.call(list, parent, "list.row_top", index);
+			Area area = new Area(left, top, right, (Integer) names.call(list, parent, "list.row_bottom", index++));
 			if (entry == null || area.and(shown).isEmpty()) continue;
 			safely(() -> {
 				boolean hasChildren = container.isInstance(entry) && !childrenOf(entry).isEmpty();

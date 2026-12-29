@@ -10,4 +10,9 @@ public class ResourceKey<T> {
 	public ResourceLocation location() {
 		return new ResourceLocation(id);
 	}
+
+	/** 26.4.1 */
+	public ResourceLocation identifier() {
+		return location();
+	}
 }

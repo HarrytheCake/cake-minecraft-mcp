@@ -33,11 +33,15 @@ public abstract class AbstractSelectionList<E extends AbstractSelectionList.Entr
 		return getY() + 4 - (int) scroll + index * itemHeight;
 	}
 
+	protected int getRowBottom(int index) {
+		return getRowTop(index) + itemHeight;
+	}
+
 	@Override
 	public boolean mouseClicked(double x, double y, int button) {
 		if (!isMouseOver(x, y)) return false;
 		for (int i = 0; i < children.size(); i++) {
-			if (y >= getRowTop(i) && y < getRowTop(i) + itemHeight) return children.get(i).mouseClicked(x, y, button);
+			if (y >= getRowTop(i) && y < getRowBottom(i)) return children.get(i).mouseClicked(x, y, button);
 		}
 		return false;
 	}

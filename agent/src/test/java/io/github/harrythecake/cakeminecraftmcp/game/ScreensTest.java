@@ -145,6 +145,24 @@ class ScreensTest {
 		return assertThrows(BridgeError.class, e).code();
 	}
 
+	/** Newer versions have lists like that. */
+	@Test
+	void rowsCanHaveDifferentHeights() throws Exception {
+		screen.add(new WorldList(3) {
+			@Override
+			protected int getRowTop(int index) {
+				return 50 + index * index * 10;
+			}
+
+			@Override
+			protected int getRowBottom(int index) {
+				return getRowTop(index + 1);
+			}
+		});
+		assertEquals("[50 10, 60 30, 90 50]", widgets().stream().filter(w -> w.get("type").equals("Row"))
+				.map(w -> ((Number) w.get("y")).intValue() + " " + ((Number) w.get("height")).intValue()).collect(Collectors.toList()).toString());
+	}
+
 	@Test
 	void namesOf1204Fit() throws Exception {
 		screens.check();

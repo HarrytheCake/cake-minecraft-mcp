@@ -368,7 +368,7 @@ class GameOperationsTest {
 		assertEquals("NOT_ON_THIS_VERSION", code("screen"));
 		assertEquals("NOT_ON_THIS_VERSION", code("command", "command", "time set day"));
 		assertEquals("NOT_ON_THIS_VERSION", code("open_screen", "key", "key.inventory"));
-		for (String version : new String[] {"1.20.1", "1.20.4", "1.21.1"}) {
+		for (String version : new String[] {"1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
 			use(new Game(Names.load(version, "mojang"), client));
 			assertEquals(Collections.emptyList(), game.status().get("not_available"), version);
 		}

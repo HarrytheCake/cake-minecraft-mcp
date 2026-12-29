@@ -194,6 +194,11 @@ public class Minecraft implements Executor {
 
 	public final Gui gui = new Gui();
 
+	/** 26.4.1 */
+	private void pick(float partialTick) {
+		gameRenderer.pick(partialTick);
+	}
+
 	public class GameRenderer {
 		/** 26.4.1 */
 		public RenderTarget mainRenderTarget() {

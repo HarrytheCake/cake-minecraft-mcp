@@ -37,13 +37,13 @@ WORDS = {'input.glfw', 'screenshot.args'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
 CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'connection.command': ['java.lang.String'],
          'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],
-         'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'], 'list.row_top': ['int']}
+         'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
 PATHS = set('''client.instance client.screen client.overlay client.level client.stop client.singleplayer client.tick client.gui_width client.gui_height
     client.world_folder client.connection client.keys client.player client.server client.hit screenshot.target
     key.name key.clicks key.down player.x player.eye_y player.z player.yaw player.pitch entity.type entity.name entity.uuid
     hit.type hit.block hit.side hit.entity pos.x pos.y pos.z level.dimension screen.title screen.closes_on_esc screen.close
     container.children container.focused widget.text widget.x widget.y widget.width widget.height widget.active widget.visible textbox.value
-    list.row_left list.row_width list.row_height row.text inventory.left inventory.top inventory.slots
+    list.row_left list.row_width row.text inventory.left inventory.top inventory.slots
     slot.x slot.y slot.active slot.empty slot.item slot.name slot.count'''.split())
 # Where a path starts, if not at the class of its own group.
 STARTS = {'connection.command': '@client.connection', 'screenshot.target': '@client.class', 'hit.block': '@hit.block_class', 'hit.side': '@hit.block_class',
