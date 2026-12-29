@@ -280,7 +280,7 @@ class CallTest {
 
 	@Test
 	void aVersionWithoutTheNamesSaysSo() {
-		game = new Game(Names.load("1.20.1", "mojang"), client);
+		game = new Game(Names.load("few", "mojang"), client);
 		new Call(game, Collections.singletonList("example.mod"), 500).addTo(operations);
 		assertEquals("NOT_ON_THIS_VERSION", code("class", MACHINE, "method", "nothing"));
 	}

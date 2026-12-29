@@ -454,10 +454,10 @@ class ClickOperationsTest {
 		assertTrue(game.status().get("not_available").toString().contains("operation=click"));
 	}
 
-	/** 1.12.2 to 26.4.1 have no names for screens yet. */
+	/** Where the names for screens are missing. */
 	@Test
 	void anotherVersionStillClicksAPoint() throws Exception {
-		add(new Game(Names.load("1.20.1", "mojang"), client));
+		add(new Game(Names.load("few", "mojang"), client));
 		click("x", 10.0, "y", 20.0, "unit", "gui");
 		assertEquals("20.0 40.0 0", clicker.last);
 		add(new Game(Names.load("1.12.2", "mcp"), client));

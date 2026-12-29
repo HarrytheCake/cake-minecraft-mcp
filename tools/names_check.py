@@ -1,0 +1,351 @@
+"""Compares the agent's names files with every Minecraft release from 1.12, without starting the game.
+
+    python tools/names_check.py                 a table: which names file fits which release, and what is missing
+    python tools/names_check.py 1.21.5 26.1     only these releases, with the reason for each missing name
+
+It downloads the game and its names from Mojang, and MCP names from Forge's Maven for 1.12. Only a list of the names is
+kept, in ~/.cake-minecraft-mcp/names-check. Never commit it: Mojang's names may be used, but not passed on.
+
+A name that fits only means that it exists. Whether it does the same is checked in the running game.
+"""
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+import re
+import struct
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+from typing import NamedTuple
+
+MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+FORGE = 'https://maven.minecraftforge.net/de/oceanlabs/mcp/'
+CACHE = Path.home() / '.cake-minecraft-mcp' / 'names-check'
+NAMES = Path(__file__).resolve().parent.parent / 'agent/src/main/resources/names'
+
+PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int', 'J': 'long', 'S': 'short', 'Z': 'boolean', 'V': 'void'}
+
+# What the agent does with each key. A new key must be added here too; a test checks that.
+CLASSES = {'client.class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class', 'hit.entity_class', 'pos.class', 'level.class', 'server.class',
+           'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
+CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
+WORDS = {'input.glfw', 'screenshot.args'}
+# Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
+CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'connection.command': ['java.lang.String'],
+         'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],
+         'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'], 'list.row_top': ['int']}
+PATHS = set('''client.instance client.screen client.overlay client.level client.stop client.singleplayer client.tick client.gui_width client.gui_height
+    client.world_folder client.connection client.keys client.player client.server client.hit screenshot.target
+    key.name key.clicks key.down player.x player.eye_y player.z player.yaw player.pitch entity.type entity.name entity.uuid
+    hit.type hit.block hit.side hit.entity pos.x pos.y pos.z level.dimension screen.title screen.closes_on_esc screen.close
+    container.children container.focused widget.text widget.x widget.y widget.width widget.height widget.active widget.visible textbox.value
+    list.row_left list.row_width list.row_height row.text inventory.left inventory.top inventory.slots
+    slot.x slot.y slot.active slot.empty slot.item slot.name slot.count'''.split())
+# Where a path starts, if not at the class of its own group.
+STARTS = {'connection.command': '@client.connection', 'screenshot.target': '@client.class', 'hit.block': '@hit.block_class', 'hit.side': '@hit.block_class',
+          'hit.entity': '@hit.entity_class', 'entity.type': '@player.class', 'entity.name': '@player.class', 'entity.uuid': '@player.class'}
+ARGUMENTS = {'folder': 'java.io.File', 'name': 'java.lang.String', 'width': 'int', 'height': 'int', 'one': 'int', 'callback': 'java.util.function.Consumer',
+             'target': '@screenshot.target'}
+
+
+class Class(NamedTuple):
+    parent: str
+    interfaces: tuple[str, ...]
+    fields: dict[str, str]  # name -> type
+    methods: list[tuple[str, tuple[str, ...], str]]  # name, parameters, result
+
+
+# ---- What a release contains ----
+
+def read_class(data: bytes) -> tuple[str, str, list[str], list[tuple[str, str]], list[tuple[str, str]]]:
+    """Name, parent, interfaces, fields and methods, as they are in the file."""
+    pool: dict[int, object] = {}
+    at, index = 10, 1
+    count = struct.unpack_from('>H', data, 8)[0]
+    while index < count:
+        tag = data[at]
+        if tag == 1:
+            size = struct.unpack_from('>H', data, at + 1)[0]
+            pool[index] = data[at + 3:at + 3 + size].decode('utf-8', 'replace')
+            at += 3 + size
+        else:
+            if tag == 7:
+                pool[index] = struct.unpack_from('>H', data, at + 1)[0]
+            at += {7: 3, 8: 3, 16: 3, 19: 3, 20: 3, 15: 4, 5: 9, 6: 9}.get(tag, 5)
+        index += 2 if tag in (5, 6) else 1  # long and double take two places
+
+    def number() -> int:
+        nonlocal at
+        at += 2
+        return struct.unpack_from('>H', data, at - 2)[0]
+
+    def class_name() -> str:
+        return pool.get(pool.get(number()), 'java/lang/Object')
+
+    def members() -> list[tuple[str, str]]:
+        nonlocal at
+        found = []
+        for _ in range(number()):
+            number()
+            found.append((pool[number()], pool[number()]))
+            for _ in range(number()):
+                at += 6 + struct.unpack_from('>I', data, at + 2)[0]
+        return found
+
+    at += 2
+    return class_name(), class_name(), [class_name() for _ in range(number())], members(), members()
+
+
+def types(descriptor: str) -> list[str]:
+    """The types in a descriptor, with slashes in class names."""
+    return [(PRIMITIVES[kind[0]] if kind[0] != 'L' else kind[1:-1]) + '[]' * len(arrays) for arrays, kind in re.findall(r'(\[*)(L[^;]+;|[BCDFIJSZV])', descriptor)]
+
+
+def classes_in(jar: bytes):
+    with zipfile.ZipFile(io.BytesIO(jar)) as z:
+        for name in z.namelist():
+            if name.endswith('.class') and not name.startswith('META-INF/') and not name.endswith('-info.class'):
+                yield read_class(z.read(name))
+
+
+def from_jar(jar: bytes, class_names: dict[str, str] | None = None, member_names: dict[tuple[str, ...], str] | None = None) -> dict[str, Class]:
+    """With names: obfuscated class -> name, and class, member and a method's descriptor -> name."""
+    class_names, member_names = class_names or {}, member_names or {}
+
+    def plain(name: str) -> str:
+        kind = name.rstrip('[]')
+        return class_names.get(kind, kind).replace('/', '.') + name[len(kind):]
+
+    game = {}
+    for name, parent, interfaces, fields, methods in classes_in(jar):
+        all_methods = []
+        for m, descriptor in methods:
+            *takes, gives = types(descriptor)
+            all_methods.append((member_names.get((name, m, descriptor), m), tuple(plain(t) for t in takes), plain(gives)))
+        game[plain(name)] = Class(plain(parent), tuple(plain(i) for i in interfaces), {member_names.get((name, f), f): plain(types(d)[0]) for f, d in fields}, all_methods)
+    return game
+
+
+def from_mojang(jar: bytes, mappings: str) -> dict[str, Class]:
+    class_names, found = {}, {}
+    for line in mappings.splitlines():
+        if line.startswith('#') or not line.strip():
+            continue
+        left, short = line.strip().rsplit(' -> ', 1)
+        if not line.startswith(' '):
+            class_names[short.rstrip(':').replace('.', '/')] = left
+            fields, methods = found[left] = {}, []
+            continue
+        kind, name = left.split(':')[-1].split(' ')
+        if '(' in name:
+            name, takes = name.rstrip(')').split('(')
+            methods.append((name, tuple(takes.split(',')) if takes else (), kind))
+        else:
+            fields[name] = kind
+    game = {}
+    for name, parent, interfaces, _, _ in classes_in(jar):  # the mappings don't tell the parents
+        def plain(short: str) -> str:
+            return class_names.get(short, short.replace('/', '.'))
+        if plain(name) in found:
+            game[plain(name)] = Class(plain(parent), tuple(plain(i) for i in interfaces), *found[plain(name)])
+    return game
+
+
+def from_mcp(jar: bytes, srg: str, names: dict[str, str]) -> dict[str, Class]:
+    class_names, member_names = {}, {}
+    for line in srg.splitlines():
+        kind, *words = line.split(' ')
+        if kind == 'CL:':
+            class_names[words[0]] = words[1]
+        elif kind == 'FD:' or kind == 'MD:':
+            owner, short = words[0].rsplit('/', 1)
+            member = words[1 if kind == 'FD:' else 2].rsplit('/', 1)[1]
+            member_names[(owner, short) if kind == 'FD:' else (owner, short, words[1])] = names.get(member, member)
+    return from_jar(jar, class_names, member_names)
+
+
+# ---- What the agent would find ----
+
+class Missing(Exception):
+    pass
+
+
+class Checker:
+    """Looks names up in the same way as the agent's Names class."""
+
+    def __init__(self, names: dict[str, str], game: dict[str, Class]):
+        self.names = names
+        self.game = game
+
+    def parents(self, name: str):
+        while name in self.game:
+            yield name
+            name = self.game[name].parent
+
+    def family(self, name: str):
+        for one in self.parents(name):
+            yield one
+            for interface in self.game[one].interfaces:
+                yield from self.family(interface)
+
+    def takes(self, wanted: str, given: str) -> bool:
+        return wanted == given or wanted == 'java.lang.Object' or wanted in self.family(given)
+
+    def of_type(self, key: str) -> str:
+        """'@key' -> the class in that key, or the type at the end of its path. Anything else is a type already."""
+        if not key.startswith('@'):
+            return key
+        key = key[1:]
+        if key not in self.names:
+            raise Missing(f'needs {key}')
+        return self.a_class(self.names[key]) if key in CLASSES else self.end(self.start(key), self.names[key])
+
+    def a_class(self, name: str) -> str:
+        if name not in self.game:
+            raise Missing(f'there is no {name}')
+        return name
+
+    def start(self, key: str) -> str:
+        return self.of_type(STARTS.get(key, '@' + key.split('.')[0] + '.class'))
+
+    def end(self, at: str, path: str) -> str:
+        for step in path.split('.'):
+            if at not in self.game:
+                raise Missing(f"can't look into {at}")
+            if step.endswith('()'):
+                found = [gives for one in self.family(at) for name, takes, gives in self.game[one].methods if name == step[:-2] and not takes]
+            else:
+                found = [self.game[one].fields[step] for one in self.parents(at) if step in self.game[one].fields]
+            if not found:
+                raise Missing(f'{at} has no {step}')
+            at = found[0]
+        return at
+
+    def call(self, at: str, path: str, given: list[str]) -> None:
+        *before, name = path.split('.')
+        if before:
+            at = self.end(at, '.'.join(before))
+        for one in self.parents(at):
+            for method, takes, _ in self.game[one].methods:
+                if method == name and len(takes) == len(given) and all(map(self.takes, takes, given)):
+                    return
+        raise Missing(f'{at} has no {name}({", ".join(given)})')
+
+    def key(self, key: str) -> None:
+        value = self.names[key]
+        if key in CLASSES:
+            self.a_class(value)
+        elif key in CLASS_LISTS:
+            for one in value.split(','):
+                self.a_class(one.strip())
+        elif key in CALLS:
+            self.call(self.start(key), value, [self.of_type(a) for a in CALLS[key]])
+        elif key == 'screenshot.method':
+            self.call(self.of_type('@screenshot.class'), value, [self.of_type(ARGUMENTS[a]) for a in self.names['screenshot.args'].split(',')])
+        elif key in PATHS:
+            self.end(self.start(key), value)
+        elif key not in WORDS:
+            sys.exit(f"The names check doesn't know {key}. Add it to tools/names_check.py.")
+
+
+def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
+    """Key -> why it doesn't fit. What hangs on a class that is missing isn't listed again."""
+    checker, missing = Checker(names, game), {}
+    for key in sorted(names, key=lambda k: (k not in CLASSES, list(names).index(k))):
+        try:
+            checker.key(key)
+        except Missing as e:
+            first = [k for k in missing if k in CLASSES and str(e) == missing[k]]
+            if not first:
+                missing[key] = str(e)
+    return missing
+
+
+def read_names(file: Path) -> dict[str, str]:
+    text = re.sub(r'\\\r?\n[ \t]*', '', file.read_text(encoding='utf-8'))
+    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith('#')]
+    return {key.strip(): value.strip() for key, value in (line.split('=', 1) for line in lines)}
+
+
+# ---- Download ----
+
+def download(url: str) -> bytes:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'cake-minecraft-mcp names check'}), timeout=120) as r:
+        return r.read()
+
+
+def number(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in version.split('.'))
+
+
+def releases(versions: list[dict]) -> list[dict]:
+    """From 1.12 on, the oldest first."""
+    return sorted((v for v in versions if v['type'] == 'release' and number(v['id']) >= (1, 12)), key=lambda v: number(v['id']))
+
+
+def names_of(version: str) -> str | None:
+    """Which names a mod for this version is written with, as far as this check can read them."""
+    if number(version) <= (1, 12, 2):
+        return 'mcp'
+    return 'mojang' if number(version) >= (1, 14, 4) else None
+
+
+def game_of(version: dict) -> dict[str, Class]:
+    file = CACHE / f'{version["id"]}.json.gz'
+    if file.exists():
+        return {name: Class(c[0], tuple(c[1]), c[2], [(m[0], tuple(m[1]), m[2]) for m in c[3]]) for name, c in json.loads(gzip.decompress(file.read_bytes())).items()}
+    print(f'downloading {version["id"]} ...', file=sys.stderr, flush=True)
+    files = json.loads(download(version['url']))['downloads']
+    jar = download(files['client']['url'])
+    if names_of(version['id']) == 'mcp':
+        id = version['id']
+        with zipfile.ZipFile(io.BytesIO(download(f'{FORGE}mcp/{id}/mcp-{id}-srg.zip'))) as z:
+            srg = z.read('joined.srg').decode()
+        with zipfile.ZipFile(io.BytesIO(download(f'{FORGE}mcp_stable/39-1.12/mcp_stable-39-1.12.zip'))) as z:
+            names = {row['searge']: row['name'] for part in ('fields.csv', 'methods.csv') for row in csv.DictReader(io.StringIO(z.read(part).decode()))}
+        game = from_mcp(jar, srg, names)
+    elif 'client_mappings' in files:
+        game = from_mojang(jar, download(files['client_mappings']['url']).decode())
+    else:
+        game = from_jar(jar)  # from 26.1 on
+    if 'net.minecraft.client.Minecraft' not in game:
+        sys.exit(f'{version["id"]}: no plain names found. Mojang may have changed how it publishes them.')
+    CACHE.mkdir(parents=True, exist_ok=True)
+    part = file.with_suffix('.part')
+    part.write_bytes(gzip.compress(json.dumps(game).encode()))
+    part.replace(file)
+    return game
+
+
+def main(wanted: list[str]) -> int:
+    files = {tuple(f.stem.split('-', 1)): read_names(f) for f in NAMES.glob('*.properties')}
+    versions = releases(json.loads(download(MANIFEST))['versions'])
+    unknown = set(wanted) - {v['id'] for v in versions}
+    if unknown:
+        sys.exit(f'no such release from 1.12 on: {", ".join(sorted(unknown))}')
+    broken = 0
+    for version in versions:
+        id = version['id']
+        if wanted and id not in wanted:
+            continue
+        if not names_of(id):
+            print(f'{id:9} not checked: no Mojang names exist, and there is no names file with others')
+            continue
+        game = game_of(version)
+        fitting = sorted(((len(check(names, game)), id != of, -len(names), of) for (of, kind), names in files.items() if kind == names_of(id)))
+        for count, other, size, of in fitting if wanted else [f for f in fitting if not f[1]] or fitting[:1]:
+            missing = check(files[of, names_of(id)], game)
+            broken += bool(missing) and not other
+            print(f'{id:9} {"file of " + of if other else "own file":15} {-size - count:3} of {-size:3} fit' + (f', missing: {", ".join(missing)}' if missing and not wanted else ''))
+            if wanted:
+                for key, why in missing.items():
+                    print(f'            {key}: {why}')
+    return 1 if broken else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

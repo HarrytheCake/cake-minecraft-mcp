@@ -267,7 +267,7 @@ class UseTest {
 
 	@Test
 	void aVersionWithoutTheNamesSaysSo() {
-		use(new Game(Names.load("1.20.1", "mojang"), client));
+		use(new Game(Names.load("few", "mojang"), client));
 		assertEquals("NOT_ON_THIS_VERSION", code());
 	}
 }
