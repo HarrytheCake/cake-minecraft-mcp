@@ -33,6 +33,10 @@ public final class Game {
 	/** Known once the first work has run. */
 	private volatile Thread mainThread;
 	private final Map<String, Runnable> needs = new LinkedHashMap<>();
+	/** The names of all screens that {@link #change} refuses are here, and the class all screens come from. */
+	private static final String[] SCREENS = {"client.join_screens", "client.server_screens", "client.world_screens", "client.world_questions", "screen.class"};
+	/** Why no screen can be told from another in this game, or empty. Main thread only; null until the first question. */
+	private String unknownScreens;
 	/** Operation → why it can't work on this version. Main thread only; null until the first question. */
 	private Map<String, String> missing;
 
@@ -141,12 +145,40 @@ public final class Game {
 	 */
 	public <T> T change(Callable<T> work) {
 		return act(() -> {
+			if (!unknownScreens().isEmpty()) throw new BridgeError(Names.MISSING, unknownScreens());
 			if (shows("client.join_screens")) {
 				throw new BridgeError("MULTIPLAYER_REFUSED", "This screen is about servers or other players, and the bridge only acts in singleplayer. mc_open_screen with close leaves it.");
 			}
 			if (!allowOtherWorlds) refuseOtherWorlds();
 			return work.call();
 		});
+	}
+
+	/** If the game calls its screens something else, the lists fit none of them, and a click could lead anywhere. */
+	private String unknownScreens() {
+		if (unknownScreens == null) {
+			List<String> gone = new ArrayList<>();
+			for (String key : SCREENS) {
+				if (!names.has(key)) continue;
+				for (String name : names.get(key).split(",")) {
+					if (!name.endsWith(".") && !exists(name)) gone.add(name);
+				}
+			}
+			unknownScreens = gone.isEmpty() ? "" : "This game has no " + String.join(", ", gone) + ". So the bridge can't tell which screens lead to a server or to the author's worlds, and "
+					+ "changes nothing. Check mc_version and names in the profile; Forge's own names of 1.16 aren't supported.";
+		}
+		return unknownScreens;
+	}
+
+	private boolean exists(String type) {
+		try {
+			Class.forName(type, false, client.getClass().getClassLoader());
+			return true;
+		} catch (ClassNotFoundException e) {
+			return false;
+		} catch (RuntimeException | LinkageError e) { // it's there, but a mod broke it
+			return true;
+		}
 	}
 
 	private void refuseOtherWorlds() {
@@ -258,6 +290,7 @@ public final class Game {
 	private Map<String, String> missing() {
 		if (missing == null) {
 			Map<String, String> found = new LinkedHashMap<>();
+			if (!unknownScreens().isEmpty()) found.put("change", unknownScreens());
 			needs.forEach((operation, check) -> {
 				String why = whyMissing(check);
 				if (why != null) found.put(operation, why);

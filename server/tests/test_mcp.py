@@ -136,6 +136,18 @@ def test_start_status_and_stop(setup):
     setup.run(work)
 
 
+def test_supported_depends_on_version_loader_and_names(setup):
+    for name, version, names in (('yarn', '1.20.4', 'yarn'), ('untried', '1.20.1', 'mojang')):  # 1.20.1 ran on Forge, and on Fabric with Yarn's names
+        setup.profile(name)
+        file = setup.profiles / f'{name}.toml'
+        file.write_text(file.read_text().replace("'1.20.4'", f"'{version}'").replace("'mojang'", f"'{names}'"))
+
+    async def work(client):
+        assert (await ok(client, 'mc_start', profile='yarn'))['support'] == 'supported'
+        assert (await ok(client, 'mc_start', profile='untried'))['support'] == 'unverified'
+    setup.run(work)
+
+
 def test_a_wrong_parameter_name_is_an_error(setup):
     """Otherwise an agent would believe that it did something."""
     async def work(client):

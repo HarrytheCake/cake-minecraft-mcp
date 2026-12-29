@@ -357,7 +357,8 @@ final class ScreenReader {
 	/** The item's name in the game's list of items, where the item itself doesn't know it. */
 	private String registered(Object inSlot) {
 		Object items = names.follow(registry, null, "registry.items");
-		return String.valueOf(names.call(registry, items, "registry.key", names.follow(slot, inSlot, "slot.item")));
+		String name = String.valueOf(names.call(registry, items, "registry.key", names.follow(slot, inSlot, "slot.item")));
+		return name.equals("minecraft:air") ? "" : name; // what the game says of an item it doesn't know. The slot isn't empty
 	}
 
 	Map<String, Object> describeSlot(String id, Element of) {

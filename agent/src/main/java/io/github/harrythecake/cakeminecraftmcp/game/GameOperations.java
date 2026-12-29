@@ -34,7 +34,7 @@ public final class GameOperations {
 			game.require(Args.flag(args, "close") ? "close_screen" : "open_screen");
 			return opener.open(args);
 		});
-		if (game.names().has("client.open_world")) { // before 1.20
+		if (game.names().has("client.open_world")) { // where the game can't start with a world
 			add(operations, "open_world", game::checkOpenWorld, args -> {
 				game.openWorld();
 				screens.changed();

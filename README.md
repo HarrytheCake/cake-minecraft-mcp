@@ -20,7 +20,7 @@ Every tool passed a full session in the real game on these:
 | 26.1.2 | Fabric | 25 | GLFW |
 | 26.4.1 | Fabric | 25 | SDL, Vulkan |
 
-**Every other release from 1.16 on, and 1.12 to 1.12.2,** should work too, on any of the three loaders, but `mc_status` calls them "unverified": all names exist there, and nobody has run it. 1.13 to 1.15.2 don't work yet. The same jar runs on all of them.
+**Every other release from 1.16 to 26.4.1, and 1.12 and 1.12.1,** should work too, but `mc_status` calls them "unverified": all names exist there, and nobody has run it. The same goes for a version above on another loader. 1.13 to 1.15.2 don't work yet, and neither does Forge on 1.16, where it has its own names for the screens. There the bridge changes nothing. The same jar runs on all of them.
 
 **Names.** Your project may use Mojang's names, Yarn's (Fabric, 1.16 to 1.21.11), or MCP names on 1.12. Say which with `names` in the profile. The full session with Yarn's ran on 1.16.5, 1.20.1, 1.20.4, 1.21.1 and 1.21.11. [Results](docs/results/step-9.md)
 

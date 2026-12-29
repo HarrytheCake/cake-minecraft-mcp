@@ -101,15 +101,16 @@ class Translator(nc.Checker):
                     return first + self.member(one, name, takes, gives)
         raise nc.Missing(f'{at} has no {name}')
 
-    def screens(self, value: str) -> str:
-        """The screens of the list by their own names, because Yarn sorts them into other packages. Of Realms and servers it is
-        the whole package: another build of Yarn may call one of those screens something else, and it must still be refused."""
+    def screens(self, value: str, whole: bool) -> str:
+        """The screens of the list by their own names, because Yarn sorts them into other packages. `whole`: of Realms and
+        servers it is the package, so a screen there is refused whatever another build of Yarn calls it."""
         found = set()
         for one in value.split(','):
             one = one.strip()
             found |= {name for name in self.game if name.startswith(one) and 'net.minecraft.client.gui.screens.Screen' in self.parents(name)} if one.endswith('.') else {one}
         yarn = {self.class_name(name) for name in found}
-        yarn = {WHOLE.match(name)[0] if WHOLE.match(name) else name for name in yarn}
+        if whole:
+            yarn = {WHOLE.match(name)[0] if WHOLE.match(name) else name for name in yarn}
         return ',\\\n\t'.join([''] + sorted(yarn))[1:]
 
     def value(self, key: str) -> str:
@@ -117,7 +118,7 @@ class Translator(nc.Checker):
         if key in nc.CLASSES:
             return self.class_name(value)
         if key in nc.CLASS_LISTS:
-            return self.screens(value)
+            return self.screens(value, whole=key == 'client.join_screens')
         if key in nc.WORDS:
             return value
         given = self.given(key)

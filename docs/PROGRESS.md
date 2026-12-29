@@ -11,7 +11,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
 | 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. Merged into its `main` on 2026-12-29 (pull requests 16 and 17) |
 | 8 Twelve-game test | Done, [result](results/step-8.md): twelve games of 1.12.2 pass, and eight of the five versions. Reviewed, findings fixed, pushed |
-| 9 More versions, and Yarn's names | Built, [result](results/step-9.md). The full session passed on ten more versions, and with Yarn's names on five. Still open: the review and the push |
+| 9 More versions, and Yarn's names | Built, [result](results/step-9.md). The full session passed on ten more versions, and with Yarn's names on five. Reviewed, findings fixed, pushed |
 
 ## Step 4: compare with today's method
 
@@ -89,4 +89,4 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 9c `testbeds/fabric-any`: any release from 1.16 with one project
 - [x] 9d Full session on ten new versions of Fabric, and on five with Yarn's names
 - [x] 9e Full session on the five versions from before again, because the agent changed
-- [ ] 9f Fresh review, fixes, push. Then the skill in skills-minecraft: its branch `game-bridge-play` names these versions, so it goes out after this
+- [x] 9f Fresh review, fixes ([list](results/step-9.md#what-the-review-found)), all twenty sessions again, push. The skill's branch `game-bridge-play` in skills-minecraft names these versions and goes out right after this

@@ -270,5 +270,16 @@ def test_screens_to_refuse_are_known_by_their_yarn_names():
     assert nc.unguarded({'client.join_screens': 'a.One'}, {}, ['a.One', 'a.Two']) == ['a.Two']
 
 
+def test_only_the_way_onto_a_server_is_a_whole_package():
+    """Yarn has the list of servers in the package of the screens that a server shows."""
+    game = {name: nc.Class('java.lang.Object', (), {}, []) for name in ('m.List', 'm.Conduct')}
+    t = yn.Translator({}, yn.Both(game, {'m.List': 'a', 'm.Conduct': 'b'}, {}, {'a': 'net/minecraft/client/gui/screen/multiplayer/List', 'b': 'net/minecraft/client/gui/screen/multiplayer/Conduct'}, {}))
+    t.names = {'client.join_screens': 'm.List,m.Conduct', 'client.server_screens': 'm.Conduct'}
+    assert t.value('client.join_screens') == '\\\n\tnet.minecraft.client.gui.screen.multiplayer.'
+    assert t.value('client.server_screens') == '\\\n\tnet.minecraft.client.gui.screen.multiplayer.Conduct'
+    names = {'client.server_screens': 'm.'}
+    assert 'whole package' in nc.check(names, game)['client.server_screens']
+
+
 def test_which_releases_have_yarn():
     assert [v for v in ('1.15.2', '1.16', '1.20.4', '1.21.11', '26.1') if nc.has_yarn(v)] == ['1.16', '1.20.4', '1.21.11']

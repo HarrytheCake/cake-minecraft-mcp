@@ -202,45 +202,97 @@ class GameTest {
 		assertEquals("ok", changing(game));
 	}
 
+	/** Every names file of the agent, as version-set. */
+	static List<String> files() throws Exception {
+		Path folder = Paths.get(Names.class.getResource("/names/26.4.1-mojang.properties").toURI()).getParent();
+		try (java.util.stream.Stream<Path> all = Files.list(folder)) {
+			List<String> found = all.map(f -> f.getFileName().toString().replace(".properties", "")).sorted().collect(java.util.stream.Collectors.toList());
+			assertTrue(found.size() > 30, found.toString());
+			return found;
+		}
+	}
+
+	static Names file(String name) {
+		int dash = name.lastIndexOf('-');
+		return Names.load(name.substring(0, dash), name.substring(dash + 1));
+	}
+
+	/** 1.16.5 is 1016005. */
+	static int number(String file) {
+		int number = 0;
+		String[] parts = file.substring(0, file.lastIndexOf('-')).split("\\.");
+		for (int i = 0; i < 3; i++) number = number * 1000 + (i < parts.length ? Integer.parseInt(parts[i]) : 0);
+		return number;
+	}
+
+	static void has(String all, String file, String... screens) {
+		for (String screen : screens) assertTrue(("," + all + ",").contains(screen + ","), file + " lacks " + screen);
+	}
+
 	/** Whether these classes exist is checked against the real games by the names check. */
 	@Test
-	void everyVersionKnowsTheScreensThatChangeWorlds() {
-		for (String version : new String[] {"1.12.2", "1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
-			boolean old = version.equals("1.12.2");
-			Names names = Names.load(version, old ? "mcp" : "mojang");
-			String all = names.get("client.world_screens") + "," + names.get("client.world_questions") + ",";
-			for (String part : old ? new String[] {".GuiWorldSelection", ".GuiCreateWorld", ".GuiWorldEdit", ".GuiYesNo"}
-					: new String[] {".SelectWorldScreen", ".CreateWorldScreen", ".EditWorldScreen", ".OptimizeWorldScreen",
-							".ConfirmScreen", ".BackupConfirmScreen", ".DatapackLoadFailureScreen"}) {
-				assertTrue(all.contains(part + ","), version + part);
-			}
-			assertEquals(!old && !version.equals("1.20.1"), all.contains(".RecoverWorldDataScreen,"), version);
+	void everyVersionKnowsTheScreensThatChangeWorlds() throws Exception {
+		for (String file : files()) {
+			Names names = file(file);
+			String all = names.get("client.world_screens") + "," + names.get("client.world_questions");
+			if (file.endsWith("-mcp")) has(all, file, ".GuiWorldSelection", ".GuiCreateWorld", ".GuiWorldEdit", ".GuiYesNo");
+			else has(all, file, ".SelectWorldScreen", ".CreateWorldScreen", ".EditWorldScreen", ".OptimizeWorldScreen", ".ConfirmScreen");
+			if (file.endsWith("-mojang")) has(all, file, ".BackupConfirmScreen", ".DatapackLoadFailureScreen");
+			if (file.endsWith("-yarn")) has(all, file, ".BackupPromptScreen", number(file) >= 1020003 ? ".DataPackFailureScreen" : ".DatapackFailureScreen");
+			assertEquals(number(file) >= 1020003, all.contains(".RecoverWorldDataScreen") || all.contains(".RecoverWorldScreen"), file);
 		}
 	}
 
 	@Test
-	void everyVersionKnowsTheWayOntoAServer() {
-		for (String version : new String[] {"1.12.2", "1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
-			boolean old = version.equals("1.12.2");
-			String all = Names.load(version, old ? "mcp" : "mojang").get("client.join_screens") + ",";
-			for (String part : old ? new String[] {".GuiMultiplayer", ".GuiScreenServerList", ".GuiScreenAddServer"}
-					: new String[] {".DirectJoinServerScreen", version.equals("26.4.1") ? ".ManageServerScreen" : ".EditServerScreen"}) {
-				assertTrue(all.contains(part + ","), version + part);
+	void everyVersionKnowsTheWayOntoAServer() throws Exception {
+		for (String file : files()) {
+			String all = file(file).get("client.join_screens");
+			if (file.endsWith("-mcp")) has(all, file, ".GuiMultiplayer", ".GuiScreenServerList", ".GuiScreenAddServer", ".GuiScreenRealmsProxy");
+			if (file.endsWith("-mojang")) {
+				has(all, file, "com.mojang.realmsclient.", "net.minecraft.client.gui.screens.multiplayer.", ".DirectJoinServerScreen",
+						number(file) >= 1021009 ? ".ManageServerScreen" : ".EditServerScreen");
+				assertEquals(number(file) >= 26004000, all.contains("net.minecraft.client.gui.screens.friends."), file);
 			}
-			assertTrue(all.contains(old ? ".GuiScreenRealmsProxy," : "com.mojang.realmsclient.,"), version);
-			assertTrue(old || all.contains("net.minecraft.client.gui.screens.multiplayer.,"), version);
-			assertEquals(version.equals("26.4.1"), all.contains("net.minecraft.client.gui.screens.friends.,"), version);
+			if (file.endsWith("-yarn")) {
+				has(all, file, number(file) <= 1016001 ? "com.mojang.realmsclient." : "net.minecraft.client.realms.", "net.minecraft.client.gui.screen.multiplayer.");
+				if (number(file) < 1020003) has(all, file, ".DirectConnectScreen", ".AddServerScreen"); // later they are in that package
+			}
 		}
 		assertTrue(Names.load("26.4.1", "mojang").get("client.server_screens").contains("dialog.DialogScreen"));
+	}
+
+	/** On one of these the game counts as on a server, and then nothing can close the list of servers any more. */
+	@Test
+	void theListOfServersIsNoServer() throws Exception {
+		for (String file : files()) {
+			Names names = file(file);
+			if (!names.has("client.server_screens")) continue;
+			for (String screen : names.get("client.server_screens").split(",")) assertFalse(screen.endsWith(".") || screen.endsWith(".MultiplayerScreen"), file + ": " + screen);
+		}
+	}
+
+	/** Forge calls the screens of 1.16 something else, and then none of the lists would fit. */
+	@Test
+	void aGameWithoutTheListedScreensIsNotChanged() {
+		for (String key : new String[] {"client.join_screens", "client.server_screens", "client.world_screens", "client.world_questions", "screen.class"}) {
+			Names names = NamesTest.changed(key, NamesTest.changed().get(key) + "Other");
+			assertEquals("NOT_ON_THIS_VERSION", changing(new Game(names, client, 200)), key);
+			Game game = new Game(names, client, true); // the author allows other worlds, not servers
+			assertEquals("NOT_ON_THIS_VERSION", changing(game), key);
+			assertEquals("done", game.act(() -> "done")); // to look, and to close a screen
+			List<?> missing = (List<?>) game.status().get("not_available");
+			assertEquals("change", ((Map<?, ?>) missing.get(0)).get("operation"));
+			assertTrue(((Map<?, ?>) missing.get(0)).get("why").toString().contains("Other"), missing.toString());
+		}
 	}
 
 	/** An entry with a dot at its end stands for the whole package. */
 	@Test
 	void aListCanNameAPackage() {
 		client.screen = new net.minecraft.client.gui.screens.DirectJoinServerScreen();
-		assertEquals("MULTIPLAYER_REFUSED", changing(with("client.join_screens", "a.B,net.minecraft.client.gui.screens.")));
-		assertEquals("ok", changing(with("client.join_screens", "a.B,net.minecraft.client.gui.screen.")));
-		assertEquals("ok", changing(with("client.join_screens", "net.minecraft.client.gui.screens")));
+		assertEquals("MULTIPLAYER_REFUSED", changing(with("client.join_screens", "net.minecraft.client.gui.screens.ConfirmScreen,net.minecraft.client.gui.screens.")));
+		assertEquals("ok", changing(with("client.join_screens", "net.minecraft.client.gui.screens.ConfirmScreen,net.minecraft.client.gui.screen.")));
+		assertEquals("NOT_ON_THIS_VERSION", changing(with("client.join_screens", "net.minecraft.client.gui.screens"))); // without the dot it's a class
 	}
 
 	@Test

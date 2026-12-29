@@ -291,6 +291,8 @@ class Checker:
             self.a_class(value)
         elif key in CLASS_LISTS:
             for one in value.split(','):
+                if one.strip().endswith('.') and key == 'client.server_screens':
+                    raise Missing(f'{one.strip()} is a whole package, which can have the list of servers in it')
                 if not one.strip().endswith('.'):
                     self.a_class(one.strip())
                 elif not any(name.startswith(one.strip()) for name in self.game):
@@ -433,18 +435,19 @@ def game_of(version: dict) -> dict[str, Class]:
 
 def yarn_game_of(version: dict) -> tuple[dict[str, Class], list[str]]:
     """The game with Yarn's names, and those of the screens to refuse, which are known by Mojang's names."""
-    file = CACHE / f'{version["id"]}-yarn.json.gz'
+    file = CACHE / f'{version["id"]}-yarn2.json.gz'  # the 2 is for what is in it
     if not file.exists():
         print(f'downloading {version["id"]} with Yarn\'s names ...', file=sys.stderr, flush=True)
         jar = client_jar(version)
         classes, members = yarn_names(jar, yarn_mappings(version['id']))
         shorts = {left: short.rstrip(':') for left, short in (line.split(' -> ') for line in mojang_mappings(version).splitlines() if line.endswith(':') and ' -> ' in line)}
-        sensitive = [classes.get(short.replace('.', '/'), short).replace('/', '.') for left, short in shorts.items() if '$' not in left and SENSITIVE.fullmatch(left)]
+        called = {left: classes.get(short.replace('.', '/'), short).replace('/', '.') for left, short in shorts.items() if '$' not in left}
         CACHE.mkdir(parents=True, exist_ok=True)
         part = file.with_suffix('.part')
-        part.write_bytes(gzip.compress(json.dumps([from_jar(jar, classes, members), sensitive]).encode()))
+        part.write_bytes(gzip.compress(json.dumps([from_jar(jar, classes, members), called]).encode()))
         part.replace(file)
-    game, sensitive = json.loads(gzip.decompress(file.read_bytes()))
+    game, called = json.loads(gzip.decompress(file.read_bytes()))
+    sensitive = [yarn for mojang, yarn in called.items() if SENSITIVE.fullmatch(mojang)]  # not kept, because SENSITIVE grows
     return {name: Class(c[0], tuple(c[1]), c[2], [(m[0], tuple(m[1]), m[2]) for m in c[3]]) for name, c in game.items()}, sensitive
 
 

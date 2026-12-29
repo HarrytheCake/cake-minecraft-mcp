@@ -8,7 +8,11 @@ public abstract class Registry<T> {
 	public static final Registry<Item> ITEM = new Registry<Item>() {
 		@Override
 		public ResourceLocation getKey(Item item) {
-			return item.builtInRegistryHolder().key().location();
+			try {
+				return item.builtInRegistryHolder().key().location();
+			} catch (IllegalStateException e) { // the real one answers this for an item that nobody registered
+				return new ResourceLocation("minecraft:air");
+			}
 		}
 	};
 
