@@ -11,12 +11,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .client import BridgeError
+from .direct import DirectStart, copy_run_folder, in_copy, record_path
 from .files import remove, write_whole
 from .game import GameHandle, crash_error
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
-from .slots import Slots
+from .slots import SharedSlots, Slots
 from .system import (command_line, end_process, free_memory, is_same_process, process_started_ms, send_new_windows_back,
                      start_in_own_console)
 from .worldcopy import WORLD, copy_world
@@ -24,6 +25,7 @@ from .worldcopy import WORLD, copy_world
 INIT_SCRIPT = Path(__file__).with_name('bridge.init.gradle')
 READY = {'title', 'menu', 'in_world'}
 MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
+MIN_FREE_WITHOUT_GRADLE_GB = 4
 LOADING_GB = 3  # what a game that is still loading will take soon
 WINDOW_WATCH_S = 0.02  # how long a new window may cover the author's
 CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
@@ -70,11 +72,13 @@ class Launcher:
     """Its methods may be called from several threads."""
 
     def __init__(self, agent_jar: Path, home: Path, slot_bases: tuple[Path, Path] | None = None, stop_limit_s: float = 20,
-                 save_limit_s: float = 60):
+                 save_limit_s: float = 60, max_games: int = 2):
         self.agent_jar = Path(agent_jar).resolve()
         self.home = Path(home)
         self.games: list[GameHandle] = []
+        self.max_games = max_games
         self._slot_bases = slot_bases
+        self._shared_slots = SharedSlots(slot_bases, max_games) if max_games > 2 else None
         self._stop_limit_s = stop_limit_s
         self._save_limit_s = save_limit_s  # while a world is open
         self._preparing = threading.Lock()  # one start at a time looks at locks, memory and slots
@@ -83,10 +87,11 @@ class Launcher:
 
     def start(self, profile: Profile, cancel: threading.Event | None = None,
               created: Callable[[GameHandle], None] = lambda game: None, *, open_world: bool = False,
-              jvm_args: Sequence[str] = ()) -> GameHandle:
+              jvm_args: Sequence[str] = (), without_gradle: bool = False, copy: int = 0) -> GameHandle:
         """Starts the game and returns once it shows a screen, or when the time is up if it can't tell whether it does.
 
         `created` gets it as soon as it has an ID. With `open_world` it returns once a copy of the template world is open.
+        `without_gradle` uses the last normal start's Java command, so nothing is compiled. `copy` does that in a run folder of its own.
         """
         check_jvm_args(profile, jvm_args)
         if open_world:
@@ -95,14 +100,25 @@ class Launcher:
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
             raise BridgeError('BAD_PROFILE', f'{profile.name}: the project folder does not exist.')
-        command = self._command(profile)
+        original = profile.run_dir
+        profile = in_copy(self.home, profile, copy)
+        direct = DirectStart(self.home, profile) if without_gradle or copy else None
+        command = direct or self._command(profile)
         cancel = cancel or threading.Event()
         extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if open_world else []}
         self.tidy()
         with self._preparing:
-            lock, slots = self._reserve(profile)
+            lock, slots = self._reserve(profile, MIN_FREE_WITHOUT_GRADLE_GB if direct else MIN_FREE_GB)
             self._loading += 1
         try:
+            try:
+                copy_run_folder(original, profile.run_dir)
+            except BaseException as e:
+                slots.release()
+                remove(lock)
+                if isinstance(e, OSError):  # shutil.Error too
+                    raise BridgeError('RUN_FOLDER_NOT_COPIED', f'{original} could not be copied: {str(e)[:500]}') from None
+                raise
             game = self._run(profile, command, extra, lock, slots, cancel if open_world else None)
             try:
                 game.cancel = cancel
@@ -148,16 +164,16 @@ class Launcher:
                 pass  # being written, or already gone
         return found
 
-    def _reserve(self, profile: Profile) -> tuple[Path, Slots]:
+    def _reserve(self, profile: Profile, needed: int) -> tuple[Path, Slots]:
         self._free_after_dead_servers()
         lock = self._lock_run_folder(profile.run_dir)
         try:
-            free, needed = free_memory(), MIN_FREE_GB + LOADING_GB * self._loading
+            free, needed = free_memory(), needed + LOADING_GB * self._loading
             if free < needed << 30:
                 also = ' while another one is loading' if self._loading else ''
                 raise BridgeError('NOT_ENOUGH_MEMORY', f'Only {free / (1 << 30):.1f} GB of memory is free; '
                                                        f'a game needs {needed} GB{also}. Close something first.')
-            slots = Slots.reserve(self._slot_bases)
+            slots = self._shared_slots.reserve() if self._shared_slots else Slots.reserve(self._slot_bases)
             try:
                 self._write_lock(lock, slots=self._names(slots))  # from now on they come back if this server is killed
             except BaseException:
@@ -171,7 +187,7 @@ class Launcher:
                 raise BridgeError(e.code, f'{e.message} From an earlier session still running: {games}.') from None
             raise
 
-    def _run(self, profile: Profile, command: list[str], extra: dict, lock: Path, slots: Slots,
+    def _run(self, profile: Profile, command: list[str] | DirectStart, extra: dict, lock: Path, slots: Slots,
              copying: threading.Event | None) -> GameHandle:
         """`copying` cancels the copy of the template world; without it, there is none."""
         log = None
@@ -182,11 +198,15 @@ class Launcher:
             game_id, folder, token = create_session(self.home, profile)
             log = (folder / 'gradle.log').open('wb')
             started_at = time.time()
+            if direct := isinstance(command, DirectStart):
+                env, cwd = command.environment(profile.run_dir), profile.run_dir
+                command = command.command(profile.run_dir, f'-javaagent:{self.agent_jar}={folder.resolve()}', **extra)
+            else:
+                env, cwd = self._environment(profile, folder, extra), profile.project
             try:
-                build = start_in_own_console(command, cwd=profile.project, env=self._environment(profile, folder, extra),
-                                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                build = start_in_own_console(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             except FileNotFoundError:
-                raise BridgeError('BAD_PROFILE', f'{profile.name}: {profile.gradle[0]} was not found in the project.') from None
+                raise BridgeError('BAD_PROFILE', f'{profile.name}: {command[0]} was not found.') from None
         except BaseException:
             if log:
                 log.close()
@@ -194,7 +214,7 @@ class Launcher:
             remove(lock)
             raise
         return GameHandle(game_id, folder, token, profile, build, log, slots, lock, self._stop_limit_s,
-                          self._save_limit_s, started_at)
+                          self._save_limit_s, started_at, direct)
 
     @staticmethod
     def _cannot_close(game: GameHandle) -> str | None:
@@ -244,6 +264,8 @@ class Launcher:
             'CAKE_MINECRAFT_MCP_AGENT': str(self.agent_jar),
             'CAKE_MINECRAFT_MCP_SESSION': str(folder.resolve()),
             'CAKE_MINECRAFT_MCP_RUN': json.dumps(extra),
+            'CAKE_MINECRAFT_MCP_RECORD': str(record_path(self.home, profile).resolve()),
+            'CAKE_MINECRAFT_MCP_RUN_DIR': str(profile.run_dir),
         }
 
     def _locks(self) -> list[Path]:

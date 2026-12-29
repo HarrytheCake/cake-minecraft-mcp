@@ -27,7 +27,8 @@ class GameHandle:
     """Its methods may be called from several threads."""
 
     def __init__(self, game_id: str, folder: Path, token: str, profile: Profile, build: subprocess.Popen, log,
-                 slots: Slots, lock: Path, stop_limit_s: float, save_limit_s: float, started_at: float):
+                 slots: Slots, lock: Path, stop_limit_s: float, save_limit_s: float, started_at: float,
+                 direct: bool = False):
         self.game_id = game_id
         self.folder = folder
         self.profile = profile  # as it was at the start: the file may change or go while the game runs
@@ -46,7 +47,8 @@ class GameHandle:
         self._started_ms = 0
         self._started_at = started_at
         self._watch = None
-        self._build = build
+        self._build = build  # the game itself if it was started without Gradle
+        self._direct = direct
         self._log = log
         self._slots = slots
         self._lock = lock
@@ -136,7 +138,7 @@ class GameHandle:
         if self.pid:
             return 'The game is loading.'
         lines = self._last_log_lines(1)
-        return f'Log: {lines[0][:120]}' if lines else 'Gradle is starting.'
+        return f'Log: {lines[0][:120]}' if lines else 'Java is starting.' if self._direct else 'Gradle is starting.'
 
     def stop(self) -> bool:
         """Returns True if the game closed by itself, False if it had to be ended."""
@@ -230,6 +232,8 @@ class GameHandle:
     def _note_end(self, build_ended: bool) -> None:
         if self._watch:
             self.exit_code = self._watch.exit_code()
+        elif self._direct:
+            self.exit_code = self._build.returncode
         elif build_ended:  # Gradle has its own exit code, but its log has the game's
             code = re.search(r'finished with non-zero exit value (-?\d+)', self._read_log())
             self.exit_code = int(code[1]) if code else 0 if self._build.returncode == 0 else None
@@ -244,6 +248,8 @@ class GameHandle:
 
     def _task_failed(self) -> bool:
         """The game's Java ran and failed. A compiler error looks different."""
+        if self._direct:
+            return self.exit_code not in (0, None)
         log = self._read_log()
         return f"Execution failed for task '{self.profile.task}'" in log and 'finished with non-zero exit value' in log
 

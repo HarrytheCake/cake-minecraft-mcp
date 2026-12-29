@@ -82,6 +82,14 @@ def test_start_click_and_stop(start):
     assert game.exit_code == 0
 
 
+def test_the_same_game_again_without_gradle(start, tmp_path):
+    start(jvm_args=['-Dmymod.first=1']).stop()
+    game = start(copy=1, jvm_args=['-Dmymod.second=2'])
+    assert game.profile.run_dir == tmp_path / 'home/copies/real-1'
+    assert game.call('click', x=10, y=20)['after']['screen'] == 'OptionsScreen'
+    assert game.stop() is True and game.exit_code == 0
+
+
 @pytest.mark.parametrize('text', ['plain', 'two words, & 100% %PATH% (1)'])
 def test_arguments_arrive_unchanged(start, tmp_path, text):
     """The task ends by itself, so the start fails, but its arguments are known."""

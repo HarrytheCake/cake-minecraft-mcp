@@ -10,5 +10,20 @@ gradle.allprojects { p ->
 		def run = new groovy.json.JsonSlurper().parseText(System.getenv('CAKE_MINECRAFT_MCP_RUN'))
 		t.jvmArgs(run.jvm_args)
 		t.args(run.args)
+		// For later starts without Gradle. After the game, because some plugins set arguments only just before it.
+		t.doLast { task ->
+			def before = System.getenv()
+			def file = new File(System.getenv('CAKE_MINECRAFT_MCP_RECORD'))
+			file.parentFile.mkdirs()
+			def part = new File(file.path + '.part')
+			part.setText(groovy.json.JsonOutput.toJson([
+				task: task.path, folder: System.getenv('CAKE_MINECRAFT_MCP_RUN_DIR'),
+				java: (task.javaLauncher.orNull?.executablePath ?: task.executable).toString(), java_args: task.allJvmArgs.collect { it.toString() },
+				class_path: task.classpath.asPath, main: task.mainClass.get(), main_args: task.args.collect { it.toString() },
+				environment: task.environment.collectEntries { k, v -> [k, v.toString()] }.findAll { k, v -> before[k] != v },
+				own_agent: "-javaagent:${System.getenv('CAKE_MINECRAFT_MCP_AGENT')}=${System.getenv('CAKE_MINECRAFT_MCP_SESSION')}".toString(),
+				own_java_args: run.jvm_args, own_main_args: run.args]), 'UTF-8')
+			java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+		}
 	}
 }

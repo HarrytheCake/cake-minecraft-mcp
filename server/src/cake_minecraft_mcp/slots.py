@@ -2,6 +2,7 @@
 import os
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
 from .client import BridgeError
@@ -60,3 +61,46 @@ class Slots:
                         shutil.rmtree(path, ignore_errors=True)
                 except OSError:
                     pass
+
+
+class SharedSlots:
+    """For more than two games: they share both slots of both systems, from the first game until the last has ended."""
+
+    def __init__(self, bases: tuple[Path, Path] | None, limit: int):
+        self._bases = bases
+        self._limit = limit
+        self._lock = threading.Lock()
+        self._users = 0
+        self._all = Slots([])
+
+    def reserve(self) -> Slots:
+        with self._lock:
+            if self._users >= self._limit:
+                raise BridgeError('NO_FREE_SLOT', f'{self._limit} dev clients are already running.')
+            if not self._users:
+                first = Slots.reserve(self._bases)
+                try:
+                    second = Slots.reserve(self._bases)
+                except BaseException:
+                    first.release()
+                    raise
+                self._all = Slots(first.paths + second.paths)
+            self._users += 1
+            return _Share(self)
+
+    def _give_back(self) -> None:
+        with self._lock:
+            self._users -= 1
+            if not self._users:
+                self._all.release()
+
+
+class _Share(Slots):
+    def __init__(self, shared: SharedSlots):
+        super().__init__(shared._all.paths)
+        self._shared = shared
+
+    def release(self) -> None:
+        if self._taken:
+            self._taken = []
+            self._shared._give_back()

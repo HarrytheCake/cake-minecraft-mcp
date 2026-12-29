@@ -18,7 +18,9 @@ from pathlib import Path
 from cake_minecraft_mcp.system import process_started_ms
 
 mode = Path('fake_mode').read_text() if Path('fake_mode').exists() else os.environ.get('FAKE_MODE', '')
-folder = Path(os.environ['CAKE_MINECRAFT_MCP_SESSION'])
+agent = [arg for arg in sys.argv if arg.startswith('-javaagent:')]  # only in a start without Gradle
+folder = Path(agent[0].split('=', 1)[1] if agent else os.environ['CAKE_MINECRAFT_MCP_SESSION'])
+RUN = Path('.' if agent else 'run')
 if mode in ('gradle_hangs', 'gradle_stuck') and not os.environ.get('FAKE_CHILD'):  # Gradle still works after the game
     if mode == 'gradle_stuck':
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -46,7 +48,7 @@ first_stop = 0.0
 def crash(report: bool = True, name: str = 'crash-reports/crash-2026-12-28_12.00.00-client.txt') -> None:
     """What the game and then Gradle leave behind."""
     if report:
-        path = Path('run') / name
+        path = RUN / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('---- Minecraft Crash Report ----\n// Oops.\n\nTime: 2026-12-28 12:00:00\nDescription: Ticking stand-in\n\n'
                         'java.lang.IllegalStateException: \u51fa\u9519\n' + '\tat a.b.C(D.java:1)\n' * 100, encoding='utf-8')
@@ -94,7 +96,7 @@ class Log:
     """logs/latest.log as Fabric 1.20.4 writes it."""
 
     def __init__(self):
-        self.path = Path('run/logs/latest.log')
+        self.path = RUN / 'logs/latest.log'
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_bytes(b'')
         self.line('[main/INFO] (FabricLoader) Loading Minecraft 1.20.4 with Fabric Loader 0.16.9')
@@ -122,7 +124,7 @@ class World:
         self.frozen = False
         self.snapshot = 0
         self.shown = {}  # snapshot -> (screen, its widgets and slots)
-        args = json.loads(os.environ.get('CAKE_MINECRAFT_MCP_RUN', '{}')).get('args', [])
+        args = sys.argv if agent else json.loads(os.environ.get('CAKE_MINECRAFT_MCP_RUN', '{}')).get('args', [])
         self.quick_play = args[args.index('--quickPlaySingleplayer') + 1] if '--quickPlaySingleplayer' in args else None
         if mode in ('world', 'world_stuck', 'multiplayer', 'multiplayer_unknown'):
             self.open()
@@ -140,7 +142,7 @@ class World:
         age = time.time() - started
         state = 'starting' if age < 0.4 else 'in_world' if self.opened else 'title' if self.screen == 'TitleScreen' else 'menu'
         if self.quick_play and not self.opened and age >= 0.4:
-            if not (Path('run/saves') / self.quick_play / 'level.dat').is_file() or mode == 'world_ignored':
+            if not (RUN / 'saves' / self.quick_play / 'level.dat').is_file() or mode == 'world_ignored':
                 pass  # like the game: it stays at the title screen
             elif mode == 'world_asks':
                 self.screen, state = 'BackupConfirmScreen', 'menu'
@@ -401,3 +403,14 @@ if mode == 'crash_on_stop':
     sys.exit(255)
 if mode == 'bad_exit':
     sys.exit(3)
+if not agent:  # what the init script does after the game
+    own = json.loads(os.environ['CAKE_MINECRAFT_MCP_RUN'])
+    given = f'-javaagent:{os.environ["CAKE_MINECRAFT_MCP_AGENT"]}={folder}'
+    run_dir = str(Path('run').resolve())  # Fabric's plugin tells the agent's argument twice
+    record = Path(os.environ['CAKE_MINECRAFT_MCP_RECORD'])
+    record.parent.mkdir(exist_ok=True)
+    record.write_text(json.dumps({
+        'task': os.environ['CAKE_MINECRAFT_MCP_TASK'], 'folder': run_dir, 'java': sys.executable,
+        'java_args': [__file__, '-Dlog=' + run_dir + '\\log.xml', given, *own['jvm_args'], given], 'class_path': __file__, 'main': 'fake.Main',
+        'main_args': ['--own', *own['args']], 'environment': {'MOD_CLASSES': 'main'},
+        'own_agent': given, 'own_java_args': own['jvm_args'], 'own_main_args': own['args']}), encoding='utf-8')
