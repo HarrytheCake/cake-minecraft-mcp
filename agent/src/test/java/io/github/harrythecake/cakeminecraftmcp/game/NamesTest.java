@@ -113,6 +113,10 @@ class NamesTest {
 			return 2 * n;
 		}
 
+		void turn(float to, boolean now) {
+			seen = to + " " + now;
+		}
+
 		int twice(String s) {
 			throw new IllegalStateException("wrong overload");
 		}
@@ -141,6 +145,10 @@ class NamesTest {
 		changed("a", "show").call(Mod.class, mod, "a", new Object[] {null});
 		assertNull(mod.seen);
 		assertEquals("NOT_ON_THIS_VERSION", code(() -> changed("a", "gone").call(Mod.class, mod, "a", 3)));
+
+		changed("a", "turn").call(Mod.class, mod, "a", 1.5f, true);
+		assertEquals("1.5 true", mod.seen);
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> changed("a", "turn").call(Mod.class, mod, "a", 1.5, true))); // a double
 
 		changed("a", "twice").checkCall(Mod.class, "a", int.class);
 		changed("a", "show").checkCall(Mod.class, "a", String.class);

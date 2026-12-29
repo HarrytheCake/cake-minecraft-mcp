@@ -11,6 +11,13 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 
 /** A stand-in for the game with the members the 1.20.4 names file expects. */
 public class Minecraft implements Executor {
@@ -80,6 +87,7 @@ public class Minecraft implements Executor {
 		if (!Thread.currentThread().getName().equals("main")) throw new IllegalStateException("setScreen on the wrong thread");
 		if (next == null && level == null && titleWithoutWorld) next = new TitleScreen();
 		screen = next;
+		if (next != null) for (KeyMapping key : options.keyMappings) if (key != null) key.release();
 		if (next != null) next.init(this, window.getGuiScaledWidth(), window.getGuiScaledHeight());
 	}
 
@@ -100,9 +108,73 @@ public class Minecraft implements Executor {
 		});
 	}
 
+	/** Off: a test sets the time itself. */
+	public volatile boolean ticking;
+	/** What the use key did, one line for each press, and how many ticks it was down. */
+	public final java.util.List<String> used = new java.util.concurrent.CopyOnWriteArrayList<>();
+	public volatile int useDown;
+	/** What the use key opens. */
+	public Screen opens;
+	/** The game doesn't get to its keys. */
+	public volatile boolean ignoresKeys;
+
+	private long lastTick;
+
+	/** As in the game, by the clock and not once for each task. */
 	private void tick() {
-		if (overlay != null || screen != null) return; // so keys do nothing then
+		if (System.nanoTime() - lastTick < 15_000_000) return;
+		lastTick = System.nanoTime();
+		if (level != null && ticking) level.time++;
+		if (overlay != null || screen != null || ignoresKeys) return; // so keys do nothing then
 		while (options.keyInventory.consumeClick()) setScreen(new InventoryScreen(player));
+		if (options.keyUse.isDown()) useDown++;
+		while (options.keyUse.consumeClick()) {
+			used.add(where(hitResult) + (options.keyShift.isDown() ? " sneaking" : "") + " @" + (level.time - turned));
+			if (opens != null) setScreen(opens);
+		}
+	}
+
+	private static String where(HitResult hit) {
+		return hit instanceof BlockHitResult ? ((BlockHitResult) hit).getBlockPos() + " " + ((BlockHitResult) hit).getDirection() : hit.getType().toString();
+	}
+
+	public HitResult hitResult = new BlockHitResult(new BlockPos(0, 0, 0), null);
+	/** In front of everything, if there is one. */
+	public Entity entityInSight;
+	private long turned;
+	private float lastYaw;
+	private float lastPitch;
+
+	/** What the game does before it draws a frame. */
+	private void look() {
+		if (player.getYRot() != lastYaw || player.getXRot() != lastPitch) turned = level.time;
+		lastYaw = player.getYRot();
+		lastPitch = player.getXRot();
+		if (entityInSight != null) {
+			hitResult = new EntityHitResult(entityInSight);
+			return;
+		}
+		double yaw = Math.toRadians(player.getYRot());
+		double pitch = Math.toRadians(player.getXRot());
+		double[] way = {-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)};
+		double[] eye = {player.getX(), player.getEyeY(), player.getZ()};
+		BlockPos last = pos(eye, way, 0);
+		for (double far = 0; far < 4.5; far += 0.001) {
+			BlockPos at = pos(eye, way, far);
+			if (level.blocks.containsKey(at)) {
+				Direction side = at.getX() != last.getX() ? at.getX() > last.getX() ? Direction.WEST : Direction.EAST
+						: at.getY() != last.getY() ? at.getY() > last.getY() ? Direction.DOWN : Direction.UP
+						: at.getZ() > last.getZ() ? Direction.NORTH : Direction.SOUTH;
+				hitResult = new BlockHitResult(at, side);
+				return;
+			}
+			last = at;
+		}
+		hitResult = new BlockHitResult(last, null);
+	}
+
+	private static BlockPos pos(double[] eye, double[] way, double far) {
+		return new BlockPos((int) Math.floor(eye[0] + way[0] * far), (int) Math.floor(eye[1] + way[1] * far), (int) Math.floor(eye[2] + way[2] * far));
 	}
 
 	/** 26.4.1 */
@@ -122,10 +194,15 @@ public class Minecraft implements Executor {
 
 	public final Gui gui = new Gui();
 
-	/** 26.4.1 */
-	public static class GameRenderer {
+	public class GameRenderer {
+		/** 26.4.1 */
 		public RenderTarget mainRenderTarget() {
 			return new RenderTarget("new");
+		}
+
+		public void pick(float partialTick) {
+			if (partialTick != 1) throw new IllegalStateException("between two ticks the player still turns");
+			look();
 		}
 	}
 
@@ -177,7 +254,7 @@ public class Minecraft implements Executor {
 		}
 	}
 
-	public class Server {
+	public class Server extends MinecraftServer {
 		protected final LevelAccess storageSource = new LevelAccess(worldFolder);
 
 		/** 1.12.2 */
@@ -186,8 +263,11 @@ public class Minecraft implements Executor {
 		}
 	}
 
+	private Server server;
+
 	public Server getSingleplayerServer() {
-		return singleplayer ? new Server() : null;
+		if (server == null || !server.storageSource.getLevelId().equals(worldFolder)) server = new Server();
+		return singleplayer ? server : null;
 	}
 
 	/** 1.12.2 */

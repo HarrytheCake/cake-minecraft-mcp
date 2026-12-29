@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The operations screen, command, open_screen and mods. */
+/** The operations screen, command, open_screen, use and mods. */
 public final class GameOperations {
 	private static final long OPEN_LIMIT_MS = 2_000;
 	private static final int MAX_COMMAND = 256; // the chat screen's own limit, with the slash
@@ -41,6 +41,8 @@ public final class GameOperations {
 			game.require(Args.flag(args, "close") ? "close_screen" : "open_screen");
 			return opener.open(args);
 		});
+		Use use = new Use(game, screens);
+		add(operations, "use", use::check, use::use);
 		add(operations, "mods", () -> fabric("FabricLoader"), args -> mods());
 	}
 

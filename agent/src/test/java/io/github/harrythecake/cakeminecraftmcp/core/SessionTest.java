@@ -60,6 +60,15 @@ class SessionTest {
 	}
 
 	@Test
+	void readsWhatMayBeCalled() throws IOException {
+		assertTrue(withOptions("").allowedCalls.isEmpty());
+		assertEquals("[a.b, c.D]", withOptions(",\"allowed_calls\":[\"a.b\",\"c.D\"]").allowedCalls.toString());
+		for (String wrong : new String[] {",\"allowed_calls\":\"a.b\"", ",\"allowed_calls\":[1]"}) {
+			assertTrue(assertThrows(IOException.class, () -> withOptions(wrong)).getMessage().contains("allowed_calls"), wrong);
+		}
+	}
+
+	@Test
 	void refusesShortToken() throws IOException {
 		write(1, "abc");
 		assertThrows(IOException.class, () -> Session.read(dir));

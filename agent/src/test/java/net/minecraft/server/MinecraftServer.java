@@ -1,0 +1,39 @@
+package net.minecraft.server;
+
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+
+/** The game's own server, with a thread, a level and a player of its own. */
+public class MinecraftServer {
+	public final Level level = new ClientLevel();
+	public final Entity player = new LocalPlayer();
+	private final ExecutorService thread = Executors.newSingleThreadExecutor(work -> {
+		Thread t = new Thread(work, "Server thread");
+		t.setDaemon(true);
+		return t;
+	});
+
+	public class PlayerList {
+		public Entity getPlayer(UUID id) {
+			return id.equals(player.getUUID()) ? player : null;
+		}
+	}
+
+	public PlayerList getPlayerList() {
+		return new PlayerList();
+	}
+
+	public Level getLevel(ResourceKey<Level> dimension) {
+		return dimension.equals(level.dimension()) ? level : null;
+	}
+
+	public void execute(Runnable work) {
+		thread.execute(work);
+	}
+}

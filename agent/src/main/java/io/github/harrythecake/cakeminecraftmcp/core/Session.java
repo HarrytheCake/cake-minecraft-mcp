@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** The private folder shared with the server that started this game. */
@@ -22,6 +24,8 @@ public final class Session {
 	public final boolean ignoreInput;
 	/** Commands and clicks work in every singleplayer world, not only in the bridge's copy. */
 	public final boolean allowOtherWorlds;
+	/** How the names of the classes begin that the author lets an agent call. */
+	public final List<String> allowedCalls;
 
 	private Session(Path folder, Map<?, ?> data) throws IOException {
 		this.folder = folder;
@@ -36,6 +40,7 @@ public final class Session {
 		quietStart = option(data, "quiet_start");
 		ignoreInput = option(data, "ignore_input");
 		allowOtherWorlds = option(data, "allow_other_worlds");
+		allowedCalls = list(data, "allowed_calls");
 		if (!token.matches("[0-9a-f]{64}")) throw new IOException("session.json has no valid token");
 	}
 
@@ -47,6 +52,20 @@ public final class Session {
 		Object value = ((Map<?, ?>) options).get(key);
 		if (value != null && !(value instanceof Boolean)) throw new IOException("the option " + key + " in session.json must be true or false");
 		return Boolean.TRUE.equals(value);
+	}
+
+	/** Empty if it's missing. */
+	private static List<String> list(Map<?, ?> data, String key) throws IOException {
+		List<String> texts = new ArrayList<>();
+		Object value = data.get(key);
+		if (value != null && !(value instanceof List)) throw new IOException(key + " in session.json must be a list");
+		if (value != null) {
+			for (Object one : (List<?>) value) {
+				if (!(one instanceof String)) throw new IOException(key + " in session.json must hold only texts");
+				texts.add((String) one);
+			}
+		}
+		return texts;
 	}
 
 	private static String text(Map<?, ?> data, String key) throws IOException {

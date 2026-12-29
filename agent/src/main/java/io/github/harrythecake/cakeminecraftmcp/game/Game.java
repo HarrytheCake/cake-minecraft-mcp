@@ -191,6 +191,17 @@ public final class Game {
 		}
 	}
 
+	/** The game's own object for the position of a block. */
+	Object pos(int[] at) {
+		try {
+			return type("pos.class").getConstructor(int.class, int.class, int.class).newInstance(at[0], at[1], at[2]);
+		} catch (InvocationTargetException e) {
+			throw Names.unchecked(e.getCause());
+		} catch (ReflectiveOperationException e) {
+			throw new BridgeError(Names.MISSING, "This version makes positions in another way.");
+		}
+	}
+
 	/** The check throws {@link Names#MISSING} if this version lacks a name the operation needs. Before the first request only. */
 	public void needs(String operation, Runnable check) {
 		needs.put(operation, check);

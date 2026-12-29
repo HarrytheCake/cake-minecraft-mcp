@@ -6,37 +6,30 @@ import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 
 /** Opens a screen by key mapping or class, or closes one, and waits until another screen shows. */
 final class ScreenOpener {
-	private static final int MAX_SIMILAR = 10;
-
 	private final Game game;
 	private final Names names;
 	private final Screens screens;
+	private final Keys keys;
 	private final long limitMs;
 
 	ScreenOpener(Game game, Screens screens, long limitMs) {
 		this.game = game;
 		this.names = game.names();
 		this.screens = screens;
+		this.keys = new Keys(game);
 		this.limitMs = limitMs;
 	}
 
 	/** Throws if this version lacks a name that opening needs. */
 	void check() {
 		checkClose();
-		Class<?> client = game.client().getClass();
-		names.check(client, "client.keys");
-		names.check(game.type("key.class"), "key.name");
-		names.check(game.type("key.class"), "key.clicks");
+		keys.check();
 	}
 
 	/** Throws if this version lacks a name that closing needs. */
@@ -59,7 +52,7 @@ final class ScreenOpener {
 		Callable<Map<String, Object>> work = () -> {
 			Map<String, Object> before = game.statusNow();
 			start[0] = game.screen();
-			if (key != null) start[1] = press(key);
+			if (key != null) start[1] = keys.press(keys.find(key));
 			else if (type != null) show(type);
 			else close();
 			return before;
@@ -78,7 +71,7 @@ final class ScreenOpener {
 				boolean last = System.nanoTime() > end;
 				Map<String, Object> after = game.onMainThread(() -> {
 					if (game.screen() != before) return game.statusNow();
-					if (last && pressed != null) takeBack(pressed); // in the same task, so it can't open just after the error
+					if (last && pressed != null) keys.takeBack(pressed); // in the same task, so it can't open just after the error
 					return null;
 				});
 				if (after != null || last) settled = true;
@@ -94,56 +87,8 @@ final class ScreenOpener {
 			throw new BridgeError(e.code(), (pressed != null ? "The key was pressed, but is taken back if the game hasn't read it. After that: " : "The game was told to change the screen. After that: ")
 					+ e.getMessage());
 		} finally {
-			if (!settled && pressed != null) game.later(() -> takeBack(pressed)); // a key reported as failed must not work later
+			if (!settled && pressed != null) game.later(() -> keys.takeBack(pressed)); // a key reported as failed must not work later
 		}
-	}
-
-	private int clicks(Object mapping) {
-		return (Integer) names.follow(game.type("key.class"), mapping, "key.clicks");
-	}
-
-	private void takeBack(Object mapping) {
-		if (clicks(mapping) > 0) names.set(game.type("key.class"), mapping, "key.clicks", clicks(mapping) - 1);
-	}
-
-	/** Counts one press more for the game's next tick, which works for a mapping without a key too. */
-	private Object press(String name) {
-		if (game.screen() != null) {
-			throw new BridgeError("SCREEN_OPEN", "The game ignores this key while a screen is open. Close the screen first.");
-		}
-		game.refuseWhileLoading();
-		if (names.follow(game.client(), "client.level") == null) throw new BridgeError("NOT_IN_WORLD", "Keys need a world. Open one first.");
-		List<String> known = new ArrayList<>();
-		for (Object mapping : (Object[]) names.follow(game.client(), "client.keys")) {
-			String its = ScreenReader.text(names, game.type("key.class"), mapping, "key.name");
-			if (its.isEmpty()) continue; // a mod broke it
-			known.add(its);
-			if (!its.equals(name)) continue;
-			names.set(game.type("key.class"), mapping, "key.clicks", clicks(mapping) + 1);
-			return mapping;
-		}
-		known.sort(Comparator.comparingInt((String other) -> difference(name, other)).thenComparing(Comparator.naturalOrder()));
-		throw new BridgeError("NO_SUCH_KEY", "There is no key mapping with this name. Similar ones: "
-				+ String.join(", ", known.subList(0, Math.min(MAX_SIMILAR, known.size()))) + ".");
-	}
-
-	/** 0 if one contains the other, else how many letters have to change. */
-	private static int difference(String a, String b) {
-		String x = a.toLowerCase(Locale.ROOT);
-		String y = b.toLowerCase(Locale.ROOT);
-		if (x.contains(y) || y.contains(x)) return 0;
-		int[] row = new int[y.length() + 1];
-		for (int j = 0; j <= y.length(); j++) row[j] = j;
-		for (int i = 1; i <= x.length(); i++) {
-			int diagonal = row[0];
-			row[0] = i;
-			for (int j = 1; j <= y.length(); j++) {
-				int above = row[j];
-				row[j] = Math.min(Math.min(above, row[j - 1]) + 1, diagonal + (x.charAt(i - 1) == y.charAt(j - 1) ? 0 : 1));
-				diagonal = above;
-			}
-		}
-		return row[y.length()];
 	}
 
 	private static BridgeError unsupported(String why) {

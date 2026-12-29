@@ -364,7 +364,7 @@ class GameOperationsTest {
 	void aVersionWithoutTheNamesSaysSo() {
 		use(new Game(Names.load("1.20.1", "mojang"), client));
 		List<?> missing = (List<?>) game.status().get("not_available");
-		assertEquals("[screen, command, open_screen]", Arrays.toString(missing.stream().map(m -> ((Map<?, ?>) m).get("operation")).toArray()));
+		assertEquals("[screen, command, open_screen, use]", Arrays.toString(missing.stream().map(m -> ((Map<?, ?>) m).get("operation")).toArray()));
 		assertEquals("NOT_ON_THIS_VERSION", code("screen"));
 		assertEquals("NOT_ON_THIS_VERSION", code("command", "command", "time set day"));
 		assertEquals("NOT_ON_THIS_VERSION", code("open_screen", "key", "key.inventory"));

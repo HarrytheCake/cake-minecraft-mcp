@@ -4,6 +4,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -191,10 +192,14 @@ public final class Names {
 	private static boolean takes(Class<?>[] wanted, Class<?>[] given) {
 		if (wanted.length != given.length) return false;
 		for (int i = 0; i < wanted.length; i++) {
-			if (wanted[i] == int.class ? given[i] != int.class && given[i] != Integer.class
-					: given[i] == null ? wanted[i].isPrimitive() : !wanted[i].isAssignableFrom(given[i])) return false;
+			if (given[i] == null ? wanted[i].isPrimitive() : !boxed(wanted[i]).isAssignableFrom(boxed(given[i]))) return false;
 		}
 		return true;
+	}
+
+	/** Integer for int, and so on. Every other class stays. */
+	static Class<?> boxed(Class<?> type) {
+		return type.isPrimitive() ? MethodType.methodType(type).wrap().returnType() : type;
 	}
 
 	/** Changes the field stored under the key. */

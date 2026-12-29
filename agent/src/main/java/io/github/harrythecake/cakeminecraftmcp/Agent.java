@@ -4,6 +4,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer;
 import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import io.github.harrythecake.cakeminecraftmcp.core.Session;
+import io.github.harrythecake.cakeminecraftmcp.game.Call;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
 import io.github.harrythecake.cakeminecraftmcp.game.GameOperations;
 import io.github.harrythecake.cakeminecraftmcp.game.Names;
@@ -93,7 +94,7 @@ public final class Agent {
 
 	private static void connect(Session session, Names names, Hooks hooks, Instrumentation java) throws IOException, InterruptedException {
 		Game game = new Game(names, waitForClient(names, java), session.allowOtherWorlds);
-		int port = new BridgeServer(session.token, operations(game, session.gameId, hooks)).start();
+		int port = new BridgeServer(session.token, operations(game, session, hooks)).start();
 
 		Map<String, Object> info = process();
 		info.put("game_id", session.gameId);
@@ -104,7 +105,7 @@ public final class Agent {
 		Log.line("active for " + session.gameId);
 	}
 
-	private static Map<String, BridgeServer.Operation> operations(Game game, String gameId, Hooks hooks) {
+	private static Map<String, BridgeServer.Operation> operations(Game game, Session session, Hooks hooks) {
 		Map<String, BridgeServer.Operation> operations = new HashMap<>();
 		operations.put("status", args -> game.status());
 		game.needs("stop", () -> game.names().check(game.client().getClass(), "client.stop"));
@@ -119,9 +120,10 @@ public final class Agent {
 		Clicker clicker = Clicker.of(hooks);
 		Screens screens = new Screens(game);
 		new GameOperations(game, screens).addTo(operations);
+		new Call(game, session.allowedCalls).addTo(operations);
 		new ClickOperations(game, clicker, screens).addTo(operations);
 		// the game's folder is its working directory in every dev run
-		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), gameId);
+		Screenshots screenshots = new Screenshots(game, clicker::windowSize, new File("").getAbsoluteFile(), session.gameId);
 		game.needs("screenshot", screenshots::check);
 		operations.put("screenshot", args -> {
 			game.require("screenshot");
