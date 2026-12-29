@@ -1,6 +1,6 @@
 # cake-minecraft-mcp: design
 
-Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. Steps 1 to 3 are built: see the results of [step 1](results/step-1.md), [step 2](results/step-2.md) and [step 3](results/step-3.md). On the same day the author added `mc_use`, `mc_call` and KubeJS tests. The project was called mc-dev-bridge until then.
+Status: approved by the author on 2026-12-28, then extended with several games at once and the script/MCP rule. On the same day the author added `mc_use`, `mc_call` and KubeJS tests. What is built is in [PROGRESS.md](PROGRESS.md), and what each step showed in [results](results). The project was called mc-dev-bridge until then.
 
 Draft 1 was a Fabric 1.20.4 mod. The author asked for Minecraft 1.12 and newer, on any loader, so this draft changes how the bridge gets into the game.
 
@@ -26,10 +26,10 @@ It's for our own mods first. Other modders can use it later with any MCP client.
 ## Not in version 1
 
 - Looking up Minecraft source, mappings or mixin targets. Other MCP servers do that.
-- Dedicated servers, or playing like a player (walking, mining, fighting). Single uses of an item or block are [planned](#acting-in-the-world-and-in-a-mod).
+- Dedicated servers, or playing like a player (walking, mining, fighting). `mc_use` does [single uses](#acting-in-the-world-and-in-a-mod) of an item, a block or a key.
 - Joining several clients into one multiplayer world.
 - Finished modpacks in a launcher. Only dev clients started from a mod project.
-- Compiling and running new Java code that an agent sends. Calling methods a mod already has is [planned](#acting-in-the-world-and-in-a-mod).
+- Compiling and running new Java code that an agent sends. `mc_call` only calls [methods a mod already has](#acting-in-the-world-and-in-a-mod).
 - Replacing unit tests, GameTests or the existing self-tests. Those stay the repeatable evidence. The bridge is for exploring and for visual checks.
 
 ## What would make it a failure
@@ -105,7 +105,7 @@ Clicks enter where a real mouse click would. Minecraft and other mods then handl
 
 Everything that has to know Minecraft: the current screen, widgets, slots, commands, screenshots, opening a world.
 
-- **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses, for a range of versions. The aim is to use as few as possible.
+- **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses on one version. `releases.properties` says which other releases can use the same file. The aim is to use as few names as possible.
 - **Variants.** Where Minecraft changed how something works, not just its name, there's one small Java class per way of doing it. Example: commands went through normal chat before 1.19 and have their own path since.
 - **Paths, not only names.** Things move between classes: the current screen is `screen` on the main class in 1.20.4, and `gui.screen()` in 26.4.1. A names file can hold such a path.
 - **Name sets.** A dev client uses the names its project chose. Version 1 supports Mojang's names (1.14.4 and newer) and MCP names (Forge 1.12 – 1.16). Yarn names, used by many Fabric projects, come next. **(proposal)**
@@ -126,7 +126,7 @@ If a name is missing, only the tools that need it are switched off, with a clear
 
 An automatic check compares the names files with **every** release from 1.12, without starting the game. So a new Minecraft version shows its missing names in one run. Mojang's mappings are downloaded for the check, never stored in the repo.
 
-First versions to reach **Supported** **(proposal)**:
+**Supported** since [step 6](results/step-6.md):
 
 | Version | Loader | Why |
 |---|---|---|
@@ -140,13 +140,13 @@ After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
 
 ## Tools
 
-The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. They're the same on every version.
+The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. With `mc_use` and `mc_call` from the [next section](#acting-in-the-world-and-in-a-mod) that makes fourteen. They're the same on every version. A parameter the tool doesn't know is an error, so a wrong name never passes unnoticed.
 
 Every tool except `mc_start` takes an optional `game` id. It can be left out while this server runs exactly one game; with more, leaving it out is an error, so an action never lands in the wrong game.
 
 | Tool | Input | Result |
 |---|---|---|
-| `mc_start` | profile name, `open_world` for a copy of the profile's template world, optional extra JVM arguments the profile allows | Game id, ready state, Minecraft version, loader, loaded mods, support level |
+| `mc_start` | profile name, `open_world` for a copy of the profile's template world, optional extra JVM arguments the profile allows, `without_gradle`, number of a `copy` | Game id, ready state, Minecraft version, loader, loaded mods, support level, run folder |
 | `mc_stop` | – | Whether the game closed cleanly or had to be ended |
 | `mc_status` | – (without `game`: a list of all games) | `not_running`, `starting`, `title`, `menu`, `loading_world`, `in_world`, `not_responding` or `crashed`; current screen; support level; tools that don't work here |
 | `mc_command` | command, ticks to wait (default 10) | Chat lines seen in that time |
@@ -199,9 +199,12 @@ KubeJS needs no tool of its own. It must be in the mod project's dev client. The
 | Script | How the change is loaded |
 |---|---|
 | Server scripts, such as recipes | `mc_command` with `reload` |
-| Startup scripts, such as new items | `mc_stop` and `mc_start` |
+| Client scripts, such as tooltips | `mc_command` with `kubejs reload client_scripts` (1.20.1) or `kubejs reload client-scripts` (1.21.1) |
+| Startup scripts, such as new items | `mc_stop`, then `mc_start`; `without_gradle` is enough |
 
-After that it looks for script errors and checks the result in the game. A script used only for tests can also add a command that sets up a special case. To check in step 6: where each KubeJS version writes its errors, and how client scripts are reloaded.
+After that it looks for script errors and checks the result in the game. A script used only for tests can also add a command that sets up a special case.
+
+Errors are in `logs/kubejs/startup.log`, `server.log` and `client.log` in the run folder, and in `latest.log`, where they begin with `[KubeJS Server/]: file.js#line`. So the next tool result lists them as `new_errors`, and the chat says how many there are. Checked on 1.20.1 and 1.21.1 in [step 6](results/step-6.md#kubejs).
 
 ## How a session works
 
@@ -239,9 +242,11 @@ An agent can only start commands from a profile. It can't pass its own command.
 5. The agent waits until Minecraft's main class is loaded, chooses a free port and writes `game.json` in the session folder: port, process ID, process start time, versions.
 6. The server connects, checks the protocol version, and waits for the title screen or the world.
 
-Loom 1.19.3 (Fabric) and ModDevGradle 2.0.151 (NeoForge) both build their run task on Gradle's `JavaExec`, which the init script needs. ForgeGradle, old and new, is checked in step 1. A project whose run task is different gets a clear error.
+Loom 1.19.3 (Fabric) and ModDevGradle 2.0.151 (NeoForge) both build their run task on Gradle's `JavaExec`, which the init script needs. So do ForgeGradle 7 and ModDevGradle's variant for old Forge (1.20.1), and RetroFuturaGradle (1.12.2). ModDevGradle adds arguments at the last moment, so the init script hands over its own through Gradle's argument providers, which come after those. A project whose run task is different gets a clear error.
 
 The token stays out of the command line, where other programs could read it. Only the folder path is passed.
+
+**Without Gradle.** When a game that Gradle started ends normally, the launcher keeps the parts of its Java command in `~/.cake-minecraft-mcp/commands/<profile>.json`. `without_gradle` starts the game again from that. Nothing is compiled, so it's for scripts, data packs and more copies. If something the command needs is gone, the start is refused and says to start normally once.
 
 ### Stopping
 
@@ -253,10 +258,10 @@ The same steps run when the MCP session ends. If the server itself is killed, th
 
 ## Several games at once
 
-- Each game has its own id, token, port, session folder and run folder. Two games never share a run folder, so `mc_start` refuses a second game in the same one.
+- Each game has its own id, token, port, session folder and run folder. Two games never share a run folder, so `mc_start` refuses a second game in the same one. For more games of one project, `copy` gives each a run folder of its own in `~/.cake-minecraft-mcp/copies/`: mods, settings and scripts are copied at the first use, worlds and logs are not.
 - Inside one game, actions run one after another. Status, chat and log waits can run alongside them.
 - Different games run fully in parallel.
-- **The limit is two** unless the author sets a higher one for a run. Above two, the bridge reserves both slots of the other two slot systems, so no other test starts a game meanwhile.
+- **The limit is two** unless the author starts the server with `--max-games`, up to 12. Above two, the bridge reserves both slots of the other two slot systems, so no other test starts a game meanwhile.
 
 ### The twelve-game test
 
@@ -293,7 +298,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, but the screens that lead onto a server (server list, direct connection, adding a server) can only be closed. A mod's own way onto a server isn't recognised; there, only the status and stopping the game are left.
 - **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds or ask about one (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
-- **Java calls (planned)** reach only classes that the profile lists.
+- **Java calls** reach only classes that the profile lists.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.
 
@@ -323,8 +328,8 @@ agent/
   names/       names files by version range
 server/        Python package cake_minecraft_mcp: MCP tools, profiles, launcher, log reader
 protocol/      example requests and replies, tested by both sides
-testbeds/      smallest possible mod project per supported version and loader
-tools/         names check
+testbeds/      smallest possible mod project per supported version and loader; two have KubeJS, one a mod for `mc_use` and `mc_call`
+tools/         names check, and one full session in the real game
 docs/
 ```
 
@@ -342,7 +347,7 @@ docs/
 | Python unit tests | Profiles, paths with spaces, log positions, time limits, stopping, slots; against a fake game | Every change |
 | Shared examples | Both sides read the same files in `protocol/` | Every change |
 | Names check | Every release from 1.12, without starting the game | Every change to names |
-| In game | One full session: start, open a world, run a command, open a screen, click, take a screenshot, read chat, wait for a log line, stop | Each supported version before a release |
+| In game | One full session with every tool: `tools/full_session.py` | Each supported version before a release |
 
 Checks that must **fail** correctly: wrong token, agent without a session, missing name, a click after the screen changed, a multiplayer connection, a frozen game, a crash during a call.
 

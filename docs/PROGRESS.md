@@ -7,10 +7,10 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
 | World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)), pushed |
 | 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
-| 5 `mc_use` and `mc_call` | Written and tested outside the game (5a to 5d) |
-| 6 Names check, other four versions, KubeJS | – |
+| 5 `mc_use` and `mc_call` | Works in the real game, [result](results/step-5.md). Review next |
+| 6 Names check, other four versions, KubeJS | Works in the real games, [result](results/step-6.md). Review next, together with step 5 and 8a |
 | 7 Skill in skills-minecraft | – |
-| 8 Twelve-game test | – |
+| 8 Twelve-game test | 8a written |
 
 ## Step 4: compare with today's method
 
@@ -32,11 +32,12 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 ## Step 6: other versions
 
-- [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names. 1.12.2 has them too since then, with its own way to read screens; tested only with stand-ins so far
+- [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names. 1.12.2 has them too, with its own way to read screens. Releases that fit fully now use the names file that fits (`releases.properties`); 1.21.5 passed a full session that way
 - [x] 6b 1.20.1 Forge: real session with every tool and the KubeJS check pass (`testbeds/kubejs-1.20.1`). Found and fixed: names of mods, lists before 1.20.3, arguments ModDevGradle adds late
 - [x] 6c 1.21.1 NeoForge: real session with every tool and the KubeJS check pass at the first try (`testbeds/kubejs-1.21.1`)
 - [x] 6d 26.4.1 Fabric: real session with every tool passes, with typing, scrolling and Shift-click through SDL. Found and fixed: `after` of `mc_use` was read before the wait
-- [ ] 6e 1.12.2 Forge: names, real session
+- [x] 6e 1.12.2 Forge: names, real session with every tool passes. The agent opens the test world itself there
+- [x] `tools/full_session.py`: one session with every tool, passed on all five versions in one run; they are now "supported"
 - [ ] 6f `results/step-6.md`, review, fixes, push
 
 ## Step 7: skill

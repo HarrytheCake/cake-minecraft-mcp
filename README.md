@@ -2,21 +2,23 @@
 
 Lets a coding agent use a Minecraft **dev client** while you work on a mod: start it with a test world, run commands, open screens, click, take screenshots and read the chat and log.
 
-**Early test, Windows only for now.** macOS and Linux are [planned](docs/DESIGN.md#macos-and-linux). See the [design](docs/DESIGN.md) and the test results of [step 1](docs/results/step-1.md), [step 2](docs/results/step-2.md) and [step 3](docs/results/step-3.md).
+**Early test, Windows only for now.** macOS and Linux are [planned](docs/DESIGN.md#macos-and-linux). See the [design](docs/DESIGN.md), the [progress](docs/PROGRESS.md) and the test results in [docs/results](docs/results).
 
 ## What works
 
-| Minecraft | Loader | Java | Input library | Start and stop | Click and screenshot | Test world, commands, screens |
-|---|---|---|---|---|---|---|
-| 1.20.4 | Fabric | 17 or newer | GLFW | ✔ | ✔ | ✔ |
-| 1.12.2 | Forge | 8 | LWJGL 2 | ✔ | screenshot only | not yet |
-| 1.20.1 | Forge | 17 | GLFW | ✔ | by position only | not yet |
-| 1.21.1 | NeoForge | 21 | GLFW | ✔ | by position only | not yet |
-| 26.4.1 | Fabric | 25 | SDL, Vulkan | ✔ | by position only | not yet |
+Every tool passed a full session in the real game on these:
 
-`mc_status` lists what doesn't work on the version that runs.
+| Minecraft | Loader | Java | Input library |
+|---|---|---|---|
+| 1.12.2 | Forge | 8 | LWJGL 2 |
+| 1.20.1 | Forge | 17 | GLFW |
+| 1.20.4 | Fabric | 17 or newer | GLFW |
+| 1.21.1 | NeoForge | 21 | GLFW |
+| 26.4.1 | Fabric | 25 | SDL, Vulkan |
 
-Other versions need a names file in `agent/src/main/resources/names/`. The same jar runs on all of them.
+**Releases close to these** should work too, on any of the three loaders, but `mc_status` calls them "unverified": 1.12 to 1.12.2, 1.19.3 to 1.21.5, and 26.2 to 26.4.1. `open_world` needs 1.12 or 1.20 and newer. Other releases aren't supported yet; see the [names check](docs/results/step-6.md#names-check). The same jar runs on all of them.
+
+Your project must use Mojang's names, or MCP names on 1.12. Yarn is planned.
 
 ## How it works
 
@@ -40,7 +42,7 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 
 | Tool | What it does |
 |---|---|
-| `mc_start` | Starts a profile's game, if you like in a fresh copy of your test world. A failed build or a crash comes back with the log lines or the crash report |
+| `mc_start` | Starts a profile's game, if you like in a fresh copy of your test world, or without Gradle when the code hasn't changed. A failed build or a crash comes back with the log lines or the crash report |
 | `mc_stop` | Closes a game and says whether it closed by itself |
 | `mc_status` | What each game is doing: title screen, menu, in a world, frozen or crashed. Without a game, it lists your profiles |
 | `mc_command` | Runs a command, waits some ticks and returns the new chat lines |
@@ -55,11 +57,21 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 | `mc_read_chat` | The chat lines since the last look |
 | `mc_wait_log` | Waits for a text or regular expression in the game's log |
 
-**Test world.** Set `world` in the profile to a world folder, and `mc_start` can open a copy of it with commands allowed (Minecraft 1.20 and newer). Your own world is never changed. Each start replaces the copy.
+**Test world.** Set `world` in the profile to a world folder, and `mc_start` can open a copy of it with commands allowed (Minecraft 1.12, 1.20 and newer). Your own world is never changed. Each start replaces the copy.
 
 **The game stays out of your way.** New windows open behind yours and don't take the focus. Set `quiet_start = false` in the profile to see them at once. With `ignore_input = true` the game also ignores your real mouse and keyboard.
 
+**Several games of one project.** After one normal start and stop, `mc_start` can start copies without Gradle. Each has a run folder of its own in `~/.cake-minecraft-mcp/copies/`, with your mods, settings and scripts.
+
 ## Test a version
+
+One full session with every tool, about a minute for each game. The profiles need a `world`:
+
+```
+uv run --project server python tools/full_session.py <profile> [<profile> ...]
+```
+
+The smallest check, without the MCP server:
 
 ```
 uv run --project server python -m cake_minecraft_mcp.probe path/to/profile.toml --checks status,click,screenshot
@@ -79,7 +91,7 @@ Give two profiles to test two games at once.
 - `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
-- At most two dev clients run at once, and none starts with less than 6 GB of free memory.
+- At most two dev clients run at once, unless you add `--max-games 12` (or less) to the server's command. None starts with less than 6 GB of free memory, or 4 GB without Gradle, and 3 GB more for each game that is still loading.
 - For dev clients only. It isn't made for normal play or for servers of others.
 
 ## Tests
