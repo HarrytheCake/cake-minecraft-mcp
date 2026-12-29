@@ -27,6 +27,7 @@ READY = {'title', 'menu', 'in_world'}
 MIN_FREE_GB = 6  # one game, its Gradle and some room for the author's programs
 MIN_FREE_WITHOUT_GRADLE_GB = 4
 LOADING_GB = 3  # what a game that is still loading will take soon
+KEPT_FREE_GB = 2.5  # for the author's programs, when a game's own need is known
 WINDOW_WATCH_S = 0.02  # how long a new window may cover the author's
 CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
 WORLD_WAIT_S = 20  # the title may show for a moment before the world loads; a question to the player stays
@@ -91,7 +92,7 @@ class Launcher:
         self._stop_limit_s = stop_limit_s
         self._save_limit_s = save_limit_s  # while a world is open
         self._preparing = threading.Lock()  # one start at a time looks at locks, memory and slots
-        self._loading = 0
+        self._loading = 0.0  # GB that games which are still loading will take
         self._foreign: list[tuple[GameHandle, list]] = []
 
     def start(self, profile: Profile, cancel: threading.Event | None = None,
@@ -116,8 +117,11 @@ class Launcher:
         extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if quick_play else []}
         self.tidy()
         with self._preparing:
-            lock, slots = self._reserve(profile, MIN_FREE_WITHOUT_GRADLE_GB if direct else MIN_FREE_GB)
-            self._loading += 1
+            size = direct.size_gb(jvm_args) if direct else None
+            needed = MIN_FREE_GB if not direct else min(MIN_FREE_WITHOUT_GRADLE_GB, KEPT_FREE_GB + size) if size else MIN_FREE_WITHOUT_GRADLE_GB
+            takes = min(LOADING_GB, size or LOADING_GB)
+            lock, slots = self._reserve(profile, needed)
+            self._loading += takes
         try:
             try:
                 copy_run_folder(original, profile.run_dir, cancel)
@@ -147,7 +151,7 @@ class Launcher:
                 raise
         finally:
             with self._preparing:
-                self._loading -= 1
+                self._loading -= takes
         self.games.append(game)
         return game
 
@@ -172,15 +176,15 @@ class Launcher:
                 pass  # being written, or already gone
         return found
 
-    def _reserve(self, profile: Profile, needed: int) -> tuple[Path, Slots]:
+    def _reserve(self, profile: Profile, needed: float) -> tuple[Path, Slots]:
         self._free_after_dead_servers()
         lock = self._lock_run_folder(profile.run_dir)
         try:
-            free, needed = free_memory(), needed + LOADING_GB * self._loading
-            if free < needed << 30:
-                also = ' while another one is loading' if self._loading else ''
+            free, needed = free_memory(), needed + self._loading
+            if free < needed * (1 << 30):
+                also = ' while others are loading' if self._loading else ''
                 raise BridgeError('NOT_ENOUGH_MEMORY', f'Only {free / (1 << 30):.1f} GB of memory is free; '
-                                                       f'a game needs {needed} GB{also}. Close something first.')
+                                                       f'a game needs {needed:.3g} GB{also}. Close something first.')
             slots = self._shared_slots.reserve() if self._shared_slots else Slots.reserve(self._slot_bases)
             try:
                 self._write_lock(lock, slots=self._names(slots))  # from now on they come back if this server is killed

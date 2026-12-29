@@ -196,6 +196,41 @@ def test_needs_less_memory(recorded, monkeypatch):
     assert '4 GB' in code(lambda: launcher.start(profile, copy=1)).message
 
 
+@pytest.mark.parametrize('version, heap, needed', [
+    ('1.12.2', '-Xmx320M', '3.31 GB'),  # 2.5 GB for the author, 0.31 GB heap, 0.5 GB for the rest of the game
+    ('1.20.4', '-Xmx256m', '3.75 GB'),
+    ('1.20.4', '-Xmx8G', '4 GB'),  # never more than before
+    ('1.20.4', '-Xmx1048576k', '4 GB'),
+])
+def test_a_small_game_needs_what_its_heap_says(recorded, setup, monkeypatch, version, heap, needed):  # noqa: F811
+    launcher, profile = recorded
+    profile = replace(profile, mc_version=version)
+    path = setup.root / 'home/commands/fake.json'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    path.write_text(json.dumps(data | {'about': json.dumps(json.loads(data['about']) | {'mc_version': version})}), encoding='utf-8')
+    monkeypatch.setattr(launcher_module, 'free_memory', lambda: 1 << 30)
+    message = code(lambda: launcher.start(profile, copy=1, jvm_args=['-Xmx1G', heap])).message
+    assert f'a game needs {needed}.' in message
+
+
+def test_games_that_load_count_with_their_own_size(recorded, monkeypatch):
+    launcher, profile = recorded
+    many = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases, stop_limit_s=1, max_games=3)
+    seen_while_loading, wait = [], many._wait_until_ready
+
+    def second_start(*args):
+        monkeypatch.setattr(launcher_module, 'free_memory', lambda: 1 << 30)
+        seen_while_loading.append(code(lambda: many.start(profile, copy=2, jvm_args=['-Xmx512M'])).message)
+        seen_while_loading.append(code(lambda: many.start(profile)).message)
+        monkeypatch.setattr(launcher_module, 'free_memory', lambda: 32 << 30)
+        return wait(*args)
+    monkeypatch.setattr(many, '_wait_until_ready', second_start)
+    many.start(profile, copy=1, jvm_args=['-Xmx512M']).stop()
+    assert 'needs 5.5 GB while others are loading' in seen_while_loading[0]  # 4 for itself, 1.5 for the first
+    assert 'needs 7.5 GB while others are loading' in seen_while_loading[1]  # 6 with Gradle
+    assert many._loading == 0
+
+
 def test_more_than_two_games_hold_all_slots_until_the_last_is_gone(recorded, setup):  # noqa: F811
     launcher, profile = recorded
     many = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases, stop_limit_s=1, max_games=3)

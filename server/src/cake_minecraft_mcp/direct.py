@@ -84,9 +84,18 @@ class DirectStart:
             raise bad('what was recorded of its last start can\'t be read') from None
         if other := [key for key, value in about(profile).items() if then.get(key) != value]:
             raise bad(f'the profile has another {" and ".join(other)} now')
+        self._besides_heap = 0.5 if profile.mc_version.startswith('1.12') else 1.0  # measured: 0.3 and 0.6 to 0.9
         for path in [self._java, *filter(None, self._class_path.split(os.pathsep))]:
             if not path.endswith('*') and not _exists(path):
                 raise bad(f'{path} is gone since')
+
+    def size_gb(self, jvm_args: Sequence[str]) -> float | None:
+        """About what the game will take: its largest heap and what Java and the game need besides. None if the heap has no limit."""
+        heap = None
+        for arg in [*self._java_args, *jvm_args]:  # the last one counts
+            if found := re.fullmatch(r'(?:-Xmx|-XX:MaxHeapSize=)(\d+)([kKmMgGtT]?)', arg):
+                heap = int(found[1]) * 1024 ** ' kmgt'.index(found[2].lower() or ' ') / (1 << 30)
+        return heap and heap + self._besides_heap
 
     def _moved(self, text: str, run_dir: Path) -> str:
         """Names the new run folder wherever the old one is named."""
