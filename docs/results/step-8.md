@@ -79,4 +79,4 @@ The profile needs a `world`, one normal start that `mc_stop` ended, and this:
 allowed_jvm_args = ["-Xms", "-Xmx", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=", "-XX:MinHeapFreeRatio=", "-XX:MaxHeapFreeRatio="]
 ```
 
-The windows open behind yours in a 4×3 grid; bring them to the front to watch.
+The windows open behind yours in a 4×3 grid; bring them to the front to watch. Since [the show](show.md), four games start at a time (`--at-once`), and a start needs less free memory if the game is small.

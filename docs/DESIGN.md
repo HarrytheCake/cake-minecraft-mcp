@@ -140,7 +140,7 @@ After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
 
 ## Tools
 
-The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. With `mc_use` and `mc_call` from the [next section](#acting-in-the-world-and-in-a-mod) that makes fourteen. They're the same on every version. A parameter the tool doesn't know is an error, so a wrong name never passes unnoticed.
+The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. With `mc_use` and `mc_call` from the [next section](#acting-in-the-world-and-in-a-mod) that makes fourteen. Since 2026-12-28 there is `mc_play` too, because single calls take several ticks each, and random input under stress needs many a tick. They're the same on every version. A parameter the tool doesn't know is an error, so a wrong name never passes unnoticed.
 
 Every tool except `mc_start` takes an optional `game` id. It can be left out while this server runs exactly one game; with more, leaving it out is an error, so an action never lands in the wrong game.
 
@@ -155,6 +155,7 @@ Every tool except `mc_start` takes an optional `game` id. It can be left out whi
 | `mc_click` | widget or slot id, a widget's text, or x/y in GUI coordinates; button; Shift/Ctrl | Screen before and after |
 | `mc_type` | a text, or one key with Shift/Ctrl; no F keys, and no Ctrl+C, X or V, which use the author's clipboard | Screen before and after, what has the focus |
 | `mc_scroll` | up or down, notches of the wheel, optionally where | Screen before and after |
+| `mc_play` | up to 200 steps, one a tick: a direction to look, keys, clicks, text | How many were played, what failed by error code, the state after |
 | `mc_screenshot` | optional maximum size | The image, and the path of the full-size PNG |
 | `mc_read_chat` | position to read from | New chat lines and the next position |
 | `mc_wait_log` | text or regular expression, time limit, position to read from | The matching line, or a clear timeout |
@@ -330,7 +331,7 @@ agent/
 server/        Python package cake_minecraft_mcp: MCP tools, profiles, launcher, log reader
 protocol/      example requests and replies, tested by both sides
 testbeds/      smallest possible mod project per supported version and loader; two have KubeJS, one a mod for `mc_use` and `mc_call`
-tools/         names check, one full session in the real game, and many games at once
+tools/         names check, one full session in the real game, many games at once, and a show of them on video
 docs/
 ```
 

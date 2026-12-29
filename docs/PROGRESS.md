@@ -70,3 +70,10 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 8b Memory needed for each game (0.6 GB on 1.12.2, 1.0 to 1.4 GB on newer versions) and settings for small games, in `tools/many_games.py`
 - [x] 8c 2, 4, 8, then 12 games, each with its own test. Twelve of 1.12.2 and eight of the five versions passed; of 1.20 and newer alone, six fit
 - [x] 8d `results/step-8.md`, fresh review, fixes ([list](results/step-8.md#what-the-review-found)), push
+
+## After step 8: the show
+
+- [x] Memory counted by each game's size, and four games started at a time
+- [x] `mc_play`: up to 200 steps, one a tick. Passed the full session on all five versions
+- [x] `tools/show.py`: twelve games, each with something else to do, on video ([result](results/show.md))
+- [ ] Not pushed yet, and no fresh review yet

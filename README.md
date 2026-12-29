@@ -52,6 +52,7 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 | `mc_type` | Types text or presses a key such as Enter in the open screen |
 | `mc_scroll` | Turns the mouse wheel |
 | `mc_use` | Presses a key in the world, as a player would: use a block or an item, hold a key, sneak, or a mod's own key |
+| `mc_play` | Plays up to 200 camera turns, key presses, clicks and typed lines at the game's own speed, 20 steps a second |
 | `mc_call` | Calls a method or reads a field of a mod whose classes you allow in the profile |
 | `mc_screenshot` | Shows the game's picture and where the full-size file is |
 | `mc_read_chat` | The chat lines since the last look |
@@ -85,6 +86,8 @@ Many small games at once, each with a test of its own, up to twelve. [The result
 uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,4,8,12
 ```
 
+`tools/show.py` lets them play at random instead, and records a video: [the show](docs/results/show.md).
+
 ## Safety
 
 - Only programs on this PC can connect, and only with the session's secret token.
@@ -97,7 +100,7 @@ uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,
 - `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
-- At most two dev clients run at once, unless you add `--max-games 12` (or less) to the server's command. None starts with less than 6 GB of free memory, or 4 GB without Gradle, and 3 GB more for each game that is still loading.
+- At most two dev clients run at once, unless you add `--max-games 12` (or less) to the server's command. None starts with less than 6 GB of free memory. Without Gradle, 4 GB are enough, or less for a small game: 2.5 GB plus what its `-Xmx` lets it take. Games that are still loading count on top, each with its own size, or 3 GB if that isn't known.
 - For dev clients only. It isn't made for normal play or for servers of others.
 
 ## Tests

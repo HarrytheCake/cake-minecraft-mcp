@@ -1,6 +1,6 @@
 """Many games at once: up to twelve small dev clients in a grid, each with a test of its own, all at the same time.
 
-    server/.venv/Scripts/python.exe tools/many_games.py <profile>@<heap> [<profile>@<heap> ...] [--rounds 2,4,8,12]
+    server/.venv/Scripts/python.exe tools/many_games.py <profile>@<heap> [<profile>@<heap> ...] [--rounds 2,4,8,12] [--at-once 4]
 
 For example fabric-1.20.4@768M forge-1.12.2@320M. The games are copies (`copy` of mc_start) of the profiles, taken in turn;
 a profile may be named more than once. They use the copies 81 to 92, which keep the settings of small games: tiny window,
@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -362,14 +363,14 @@ def prepare(profile_name: str, copy: int) -> None:
     path.write_bytes(b'\n'.join(kept + [f'{key}:{value}'.encode() for key, value in SMALL.items()]) + b'\n')
 
 
-async def start(client: Client, number: int, profiles: list[str]) -> One | None:
+async def start(client: Client, number: int, profiles: list[str], progress: Callable | None = None) -> One | None:
     """None if there isn't enough memory for another game. Any other problem is an error."""
     asked = [profiles[one % len(profiles)].partition('@') for one in range(number)]
     profile, _, heap = asked[-1]
     copy = FIRST_COPY - 1 + [one[0] for one in asked].count(profile)
     await anyio.to_thread.run_sync(prepare, profile, copy)
     r = (await client.call_tool('mc_start', dict(profile=profile, copy=copy, open_world=True, ignore_input=True,
-                                                 jvm_args=[*JVM, f'-Xmx{heap}']))).structured_content or {}
+                                                 jvm_args=[*JVM, f'-Xmx{heap}']), progress_callback=progress)).structured_content or {}
     if error := r.get('error'):
         print(f'game {number} {profile}: {error["code"]}: {error["message"][:300]}', flush=True)
         if error['code'] == 'NOT_ENOUGH_MEMORY':
@@ -381,6 +382,40 @@ async def start(client: Client, number: int, profiles: list[str]) -> One | None:
         place(window, number)
     print(f'game {number:2} {s.about:16} ready after {r["seconds"]:5.1f} s, free {free_memory() / GB:.1f} GB', flush=True)
     return s
+
+
+async def start_all(client: Client, wanted: int, profiles: list[str], at_once: int, ready: Callable, progress: Callable = lambda number: None) -> None:
+    """Some at a time: as soon as one is ready, the next one starts. `ready` gets each game. Ends early if there's too little memory."""
+    loading, unfinished, full, changed = set(), 0, False, anyio.Event()
+
+    def tell() -> None:
+        nonlocal changed
+        changed.set()
+        changed = anyio.Event()
+
+    async def one(number: int) -> None:
+        nonlocal unfinished, full
+        s = None
+        while not s and not full:
+            loading.add(number)
+            s = await start(client, number, profiles, progress(number))
+            loading.remove(number)
+            full = full or not s and not loading
+            if not s and not full:
+                await changed.wait()  # a game that has loaded leaves more room than one that is loading
+        unfinished -= 1
+        tell()
+        if s:
+            await ready(s)
+
+    async with anyio.create_task_group() as starts:
+        for number in range(1, wanted + 1):
+            while unfinished >= at_once:
+                await changed.wait()
+            if full:
+                break
+            unfinished += 1
+            starts.start_soon(one, number)
 
 
 async def together(running: list[One], first_test: int, watch: Watch) -> None:
@@ -405,16 +440,22 @@ async def stop(client: Client, s: One) -> None:
         print(f'FAIL game {s.number} at its stop: {json.dumps(r)[:500]}', flush=True)
 
 
-async def round_of(client: Client, wanted: int, profiles: list[str], first_test: int) -> bool:
+async def round_of(client: Client, wanted: int, profiles: list[str], first_test: int, at_once: int = 4) -> bool:
     """Whether everything was right, with all the games that were asked for."""
     watch, running = Watch(client), []
+
+    async def ready(s: One) -> None:
+        running.append(s)
+        watch.games.add(s.game)
+
     print(f'== {wanted} games. Free memory: {free_memory() / GB:.1f} GB', flush=True)
     try:
         async with anyio.create_task_group() as background:
             background.start_soon(watch.run)
-            while len(running) < wanted and (s := await start(client, len(running) + 1, profiles)):
-                running.append(s)
-                watch.games.add(s.game)
+            begin = time.monotonic()
+            await start_all(client, wanted, profiles, at_once, ready)
+            running.sort(key=lambda s: s.number)
+            print(f'{len(running)} games ready after {time.monotonic() - begin:.0f} s, {at_once} at a time', flush=True)
             await together(running, first_test, watch)
             with anyio.move_on_after(3):
                 await watch.ask()  # nothing may have ended since the last one
@@ -433,7 +474,7 @@ async def round_of(client: Client, wanted: int, profiles: list[str], first_test:
     return complete and not failed
 
 
-async def main(profiles: list[str], rounds: list[int], first_test: int) -> bool:
+async def main(profiles: list[str], rounds: list[int], first_test: int, at_once: int) -> bool:
     for one in profiles:  # before the first game starts
         profile = load_by_name(HOME / 'profiles', one.partition('@')[0])
         check_jvm_args(profile, [*JVM, f'-Xmx{one.partition("@")[2]}'])
@@ -442,7 +483,7 @@ async def main(profiles: list[str], rounds: list[int], first_test: int) -> bool:
             raise SystemExit(f'{profile.name} has no template world.')
     async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', '12'])) as client:
         for wanted in rounds:
-            if not await round_of(client, wanted, profiles, first_test):
+            if not await round_of(client, wanted, profiles, first_test, at_once):
                 return False
             await anyio.sleep(3)
     return True
@@ -459,11 +500,12 @@ if __name__ == '__main__':
     parser.add_argument('profiles', nargs='+', type=with_heap)
     parser.add_argument('--rounds', default='2,4,8,12')
     parser.add_argument('--first-test', type=int, default=1, choices=range(1, 13), metavar='1-12', help='the test of the first game')
+    parser.add_argument('--at-once', type=int, default=4, choices=range(1, 13), metavar='1-12', help='how many games start at the same time')
     given = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     ctypes.WinDLL('user32').SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels, like the games
     try:
-        done = anyio.run(main, given.profiles, [int(one) for one in given.rounds.split(',')], given.first_test)
+        done = anyio.run(main, given.profiles, [int(one) for one in given.rounds.split(',')], given.first_test, given.at_once)
     except BridgeError as e:
         sys.exit(str(e))
     sys.exit(0 if done else 1)

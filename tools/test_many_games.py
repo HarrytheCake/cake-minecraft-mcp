@@ -12,7 +12,7 @@ class FakeClient:
     def __init__(self, folder):
         self.folder, self.games, self.marks, self.change = folder, 0, {}, {}
 
-    async def call_tool(self, tool, args):
+    async def call_tool(self, tool, args, progress_callback=None):
         game = args.get('game')
         if tool == 'mc_start':
             self.games += 1
@@ -55,7 +55,32 @@ def test_all_right(play, capsys):
 def test_too_little_memory_is_no_pass(play, capsys):
     assert play({('mc_start', 2): {'error': {'code': 'NOT_ENOUGH_MEMORY', 'message': 'no'}}}) is False
     assert '1 of 2 games, 0 failed, NOT COMPLETE' in capsys.readouterr().out
-    assert play({('mc_start', 1): {'error': {'code': 'NOT_ENOUGH_MEMORY', 'message': 'no'}}}) is False
+    assert play({('mc_start', 1): {'error': {'code': 'NOT_ENOUGH_MEMORY', 'message': 'no'}}}, games=1) is False
+
+
+@pytest.mark.parametrize('least_free, all_ready', [(0, True), (3, True), (99, False)])
+def test_starts_some_at_a_time(play, monkeypatch, least_free, all_ready):
+    loading, most, done = 0, 0, []
+
+    async def start(client, number, profiles, progress):
+        nonlocal loading, most
+        if loading >= least_free > 0 or least_free == 99 and number > 5:  # too little memory for so many at once, or for a sixth
+            return None
+        loading += 1
+        most = max(most, loading)
+        await anyio.sleep(0.01 * (1 + number % 3))
+        loading -= 1
+        return number
+
+    async def ready(s):
+        done.append(s)
+
+    async def work():
+        with anyio.fail_after(5):
+            await many_games.start_all(None, 12, ['p@1G'], 4, ready)
+    monkeypatch.setattr(many_games, 'start', start)
+    anyio.run(work)
+    assert sorted(done) == list(range(1, 13 if all_ready else 6)) and most == (least_free if least_free == 3 else 4)
 
 
 def test_a_status_that_never_answers_counts(play, monkeypatch, capsys):
