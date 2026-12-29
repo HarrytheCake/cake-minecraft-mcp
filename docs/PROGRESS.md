@@ -27,7 +27,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 5b `mc_use` in the agent
 - [x] 5c `mc_call` in the agent, with the allow-list
 - [x] 5d Both in the server
-- [ ] 5e Real session on 1.20.4
+- [ ] 5e Real session on 1.20.4: the test mod builds; the session waits until 6 GB of memory are free (28 December, the PC was in use). Step 6a goes on meanwhile
 - [ ] 5f `results/step-5.md`, review, fixes, push
 
 ## Step 6: other versions

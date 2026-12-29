@@ -1,0 +1,19 @@
+// A small Fabric mod for Minecraft 1.20.4 with something to use and to call: a block, a key and a few methods.
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version '1.20.2'
+}
+
+dependencies {
+	minecraft 'com.mojang:minecraft:1.20.4'
+	mappings loom.officialMojangMappings()
+	modImplementation 'net.fabricmc:fabric-loader:0.18.6'
+	modImplementation 'net.fabricmc.fabric-api:fabric-api:0.97.3+1.20.4'
+}
+
+java {
+	toolchain { languageVersion = JavaLanguageVersion.of(17) }
+}
+
+loom {
+	runs.client { vmArg '-Xmx2G' }
+}
