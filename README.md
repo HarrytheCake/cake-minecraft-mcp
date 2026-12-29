@@ -32,17 +32,20 @@ Every tool passed a full session in the real game on these:
 
 ## Set up with Claude Code
 
-You need Windows, JDK 21 to build, [uv](https://docs.astral.sh/uv/) and a mod project that starts with `gradlew runClient`.
+You need Windows, [uv](https://docs.astral.sh/uv/) and a mod project that starts with `gradlew runClient`.
 
-1. Clone this repo and build the agent: `gradlew :agent:shadowJar`
+1. Add the server. This downloads the [release](https://github.com/HarrytheCake/cake-minecraft-mcp/releases), with the agent jar in it:
+
+```
+claude mcp add --scope user cake-minecraft-mcp -- uvx --from https://github.com/HarrytheCake/cake-minecraft-mcp/releases/download/v0.1.0/cake_minecraft_mcp-0.1.0-py3-none-any.whl cake-minecraft-mcp
+```
+
 2. Copy [profiles/example.toml](profiles/example.toml) to `.cake-minecraft-mcp/profiles/<name>.toml` in your user folder and change it for your project.
-3. Add the server, with the path of your clone:
+3. Start Claude Code again, so that it sees the tools.
 
-```
-claude mcp add --scope user cake-minecraft-mcp -- uv run --project <clone>/server python -m cake_minecraft_mcp
-```
+Other MCP clients need the same command, from `uvx` on.
 
-Other MCP clients need the same command, `uv run --project <clone>/server python -m cake_minecraft_mcp`.
+**From the source,** to change the bridge or try what isn't released yet: clone this repo, build the agent with JDK 21 (`gradlew :agent:shadowJar`), and use `uv run --project <clone>/server python -m cake_minecraft_mcp` as the command.
 
 | Tool | What it does |
 |---|---|
