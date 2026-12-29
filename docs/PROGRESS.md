@@ -9,8 +9,8 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
 | 5 `mc_use` and `mc_call` | Done, [result](results/step-5.md). Reviewed, findings fixed, pushed |
 | 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
-| 7 Skill in skills-minecraft | Written, on the branch `feature/game-bridge` there. A try by a fresh agent is next |
-| 8 Twelve-game test | 8a written |
+| 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. No pull request yet |
+| 8 Twelve-game test | Run, [result](results/step-8.md): twelve games pass. Review is next |
 
 ## Step 4: compare with today's method
 
@@ -61,12 +61,12 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 ## Step 7: skill
 
 - [x] 7a Skill text and KubeJS test guide, on a branch of skills-minecraft
-- [ ] 7b The repo's own checks, and a try by a fresh agent
-- [ ] 7c Review, fixes, push the branch
+- [x] 7b The repo's own checks, and tries by two fresh agents with a KubeJS task that didn't name the skill. With the bridge: found the skill, changed two scripts, proved both in the game (61 steps, 88 s), and noticed that sneaking with an item in the hand skips the block. Without the bridge: changed them and said that nothing was tested
+- [x] 7c Fresh review: 7 important and 15 minor findings, checked in the game where needed (`/reload` ends only after `mc_command` returns; `kubejs reload textures` doesn't load a new texture). Pushed as `feature/game-bridge`, without a pull request. The review also found two starts that waited 15 minutes for nothing: a `task` without its full path is a profile error now, and a game with Yarn's names is reported at once
 
 ## Step 8: twelve games
 
 - [x] 8a Direct start without Gradle, run folders of their own, more than two games (`--max-games`). Tried on 1.20.4 Fabric and 1.20.1 Forge
-- [ ] 8b Memory needed for each game; settings for small games
-- [ ] 8c 2, 4, 8, then 12 games, each with its own test; stop early if memory gets low
-- [ ] 8d `results/step-8.md`, review, fixes, push
+- [x] 8b Memory needed for each game (0.6 GB on 1.12.2, 1.0 to 1.4 GB on newer versions) and settings for small games, in `tools/many_games.py`
+- [x] 8c 2, 4, 8, then 12 games, each with its own test. Twelve of 1.12.2 and eight of all five versions passed; of 1.20 and newer alone, six fit
+- [ ] 8d `results/step-8.md` (written), review, fixes, push

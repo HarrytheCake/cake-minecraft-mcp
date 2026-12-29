@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -145,6 +146,9 @@ os._exit(1)
     finally:
         for game in games[1:]:
             end_process(*game)
+    end = time.monotonic() + 10
+    while launcher.left_over() and time.monotonic() < end:  # the process that started the game ends a moment later
+        time.sleep(0.05)
     launcher.start(profile, copy=4).stop()
     assert slots(setup.root) == []
 

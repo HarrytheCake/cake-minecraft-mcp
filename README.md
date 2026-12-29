@@ -79,6 +79,12 @@ uv run --project server python -m cake_minecraft_mcp.probe path/to/profile.toml 
 
 Give two profiles to test two games at once.
 
+Many small games at once, each with a test of its own, up to twelve ([result](docs/results/step-8.md)):
+
+```
+uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,4,8,12
+```
+
 ## Safety
 
 - Only programs on this PC can connect, and only with the session's secret token.

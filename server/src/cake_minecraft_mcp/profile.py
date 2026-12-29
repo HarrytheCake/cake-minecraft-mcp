@@ -81,6 +81,8 @@ class Profile:
             if not ok:
                 raise bad(f'{name} has a wrong value' + ('. It must be a list of packages or classes with a dot in the name, such as '
                                                          '"com.example", and none of Java itself' if name == 'allowed_calls' else ''))
+        if not re.fullmatch(r'(:[^:]+)+', data['task']):
+            raise bad('task must be the full path of the task, such as ":runClient" or ":fabric:runClient"')
         project = Path(data['project']).resolve()
         run_dir = (project / data['run_dir']).resolve()
         if run_dir == project or not run_dir.is_relative_to(project):

@@ -29,11 +29,15 @@ class AgentTest {
 	Process process;
 
 	void launch(Path session, String... args) throws Exception {
+		start("net.minecraft.client.FakeMain", session, args);
+	}
+
+	void start(String main, Path session, String... args) throws Exception {
 		// only the test classes: the agent has to bring everything else itself
 		String classes = new File(net.minecraft.client.Minecraft.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getPath();
 		java.util.ArrayList<String> cmd = new java.util.ArrayList<>(java.util.Arrays.asList(
 				System.getProperty("java.home") + "/bin/java", "-javaagent:" + System.getProperty("agent.jar") + "=" + session,
-				"-cp", classes, "net.minecraft.client.FakeMain"));
+				"-cp", classes, main));
 		cmd.addAll(java.util.Arrays.asList(args));
 		process = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).redirectOutput(dir.resolve("out.txt").toFile()).start();
 	}
@@ -154,6 +158,18 @@ class AgentTest {
 		assertTrue(output().contains("mouse [relative true]"), output().toString());
 		assertEquals(1, output().stream().filter(l -> l.startsWith("[cake-minecraft-mcp]")).count(), output().toString());
 		assertFalse(Files.exists(dir.resolve("game.json")));
+	}
+
+	@Test
+	void aGameWithOtherNamesIsReportedAtOnce() throws Exception {
+		Files.write(dir.resolve("session.json"), ("{\"protocol\":1,\"game_id\":\"a-1\",\"token\":\"" + TOKEN
+				+ "\",\"mc_version\":\"1.20.4\",\"names\":\"mojang\"}").getBytes(StandardCharsets.UTF_8));
+		start("net.minecraft.client.MinecraftClient", dir);
+		Path file = dir.resolve("error.json");
+		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
+		Map<?, ?> error = (Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+		assertEquals("NOT_ON_THIS_VERSION", error.get("code"));
+		assertTrue(error.get("message").toString().contains("Yarn"), error.toString());
 	}
 
 	@Test

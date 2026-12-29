@@ -136,6 +136,9 @@ public final class Agent {
 		String name = names.get("client.class");
 		while (true) {
 			Thread.sleep(250);
+			if (isRunning("net.minecraft.client.MinecraftClient")) {
+				throw new BridgeError("NOT_ON_THIS_VERSION", "This game uses the names of Yarn. The bridge only knows Mojang's names, and MCP names on 1.12.");
+			}
 			if (!isRunning(name)) continue;
 			for (Class<?> type : java.getAllLoadedClasses()) {
 				if (!type.getName().equals(name)) continue;

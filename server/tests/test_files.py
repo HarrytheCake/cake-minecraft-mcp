@@ -105,6 +105,8 @@ def test_a_profile_with_a_world_and_jvm_arguments(tmp_path):
 @pytest.mark.parametrize('change, word', [
     (('task = ":runClient"', ''), 'task'),
     (('task = ":runClient"', 'task = 5'), 'task'),
+    (('task = ":runClient"', 'task = "runClient"'), 'full path'),  # Gradle would run it, but without the bridge
+    (('task = ":runClient"', 'task = "fabric:runClient"'), 'full path'),
     (('names = "mojang"', 'names = "mojang"\ntypo = 1'), 'typo'),
     (('run_dir = "1.20.4/run"', 'run_dir = "../elsewhere"'), 'run_dir'),
     (('gradle = ["gradlew.bat"]', 'gradle = []'), 'gradle'),
