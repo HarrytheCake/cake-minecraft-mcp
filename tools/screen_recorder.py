@@ -97,9 +97,12 @@ class Recorder:
 
     def loudness(self, process: int, begin: float, end: float) -> list[int]:
         """The peak of each millisecond of what this process has played between two times. Also during the recording."""
-        with open(Path(self._folder.name) / f'{process}.raw', 'rb') as file:
-            file.seek(max(0, round(begin * 1000)) * MS)
-            found = array('h', (data := file.read(round((end - begin) * 1000) * MS))[:len(data) // MS * MS])
+        try:
+            with open(Path(self._folder.name) / f'{process}.raw', 'rb') as file:
+                file.seek(max(0, round(begin * 1000)) * MS)
+                found = array('h', (data := file.read(round((end - begin) * 1000) * MS))[:len(data) // MS * MS])
+        except FileNotFoundError:  # its recording didn't start
+            return []
         return [max(max(part), -min(part)) for n in range(0, len(found), MS // 2) if (part := found[n:n + MS // 2])]
 
     def rates(self, begin: float, end: float) -> list[int]:
@@ -107,7 +110,7 @@ class Recorder:
         found = [0] * (self._columns * self._rows)
         for cell, times in self._times:
             found[cell] += sum(begin <= one < end for one in times)
-        return [round(one / (end - begin)) for one in found]
+        return [round(one / (end - begin)) if end > begin else 0 for one in found]
 
     def close(self) -> None:
         """Ends the recording and writes the file."""
@@ -120,12 +123,33 @@ class Recorder:
                 picture.wait()
         for sound, _ in self._sounds:
             sound.stdin.close()
-        silent = [file.stem for sound, file in self._sounds if sound.wait(10) or not file.exists() or not any(file.read_bytes())]
+        silent = [file.stem for sound, file in self._sounds if self._failed(sound) or not file.exists() or not any(file.read_bytes())]
+        self._sounds = [(sound, file) for sound, file in self._sounds if file.exists()]
         taken = [(file, cell, times) for _, file, cell in self._pictures if file.exists() and (times := self._times_of(file))]
         self._times = [(cell, times) for _, cell, times in taken]
         self.cut = max(0.0, min((times[0] for _, times in self._times), default=0) - BLACK)
-        self.problem = self._put_together(taken, seconds) or (f'no sound from the processes {", ".join(silent)}' if silent else '')
+        # A window may be replaced while its game loads, but each place must have had one with pictures
+        dark = sorted({str(cell + 1) for _, _, cell in self._pictures} - {str(cell + 1) for cell, _ in self._times}, key=int)
+        self.problem = self._put_together(taken, seconds) or '; '.join(
+            [f'no pictures of the windows in the places {", ".join(dark)}'] * bool(dark) + [f'no sound from the processes {", ".join(silent)}'] * bool(silent))
         self._folder.cleanup()
+
+    def abandon(self) -> None:
+        """After an error: ends what still records and deletes its files. Nothing is left to do after `close`."""
+        for process in [one[0] for one in self._pictures + self._sounds]:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        self._folder.cleanup()
+
+    @staticmethod
+    def _failed(sound: subprocess.Popen) -> bool:
+        try:
+            return sound.wait(10) != 0
+        except subprocess.TimeoutExpired:
+            sound.kill()
+            sound.wait()
+            return True
 
     @staticmethod
     def _times_of(file: Path) -> list[float]:

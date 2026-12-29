@@ -120,9 +120,10 @@ def phrases(hits: list[tuple[float, int | None]], seconds: float) -> list[list[t
     found, begin = [], 0
     while hits[-1][0] - hits[begin][0] > seconds * 1.5:
         near = [n for n in range(begin + 1, len(hits)) if abs(hits[n][0] - hits[begin][0] - seconds) < 1.5]
-        if not near:
-            break
-        end = max(near, key=lambda n: round(hits[n][0] - hits[n - 1][0], 3))
+        if near:
+            end = max(near, key=lambda n: round(hits[n][0] - hits[n - 1][0], 3))
+        else:  # a long pause: it ends there
+            end = next(n for n in range(begin + 1, len(hits)) if hits[n][0] - hits[begin][0] > seconds)
         found.append(hits[begin:end])
         begin = end
     return [*found, hits[begin:]]

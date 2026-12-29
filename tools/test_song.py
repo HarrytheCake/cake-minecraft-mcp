@@ -104,6 +104,15 @@ def test_phrases_end_where_a_pause_is():
     assert phrases([(1.0, 2)], 6) == [[(1.0, 2)]]
 
 
+def test_a_long_pause_does_not_make_the_rest_one_phrase():
+    hits = [(n * 0.5, None) for n in range(4)] + [(20 + n * 0.5, None) for n in range(60)]
+    found = phrases(hits, 6)
+    assert found[0] == hits[:4] and [hit for one in found for hit in one] == hits
+    assert all(one[-1][0] - one[0][0] <= 9 for one in found)
+    for hits in load(Path(__file__).with_name('songs') / 'mountain-king.json').parts.values():
+        assert all(one[-1][0] - one[0][0] <= 9 for one in phrases(hits, 6))
+
+
 def test_the_tune_goes_to_games_that_tick_together():
     parts = ['harp', 'flute', 'bass', 'door', 'gate', 'click']
     clocks = [Clock(0.1, one) for one in (0.030, 0.012, 0.049, 0.001, 0.046)] + [None]

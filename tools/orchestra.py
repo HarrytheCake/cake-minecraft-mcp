@@ -135,7 +135,7 @@ class Orchestra:
         await self._all(Musician.get_ready)
         await self.tune(self.musicians)
         found = seats([part for _, part in seated], tuple(FIXED), [first[p.number].clock if p.number in first else None for p, _ in seated])
-        self.musicians = [Musician(p, part, sorted({note for _, note in self.song.parts[part]} - {None})) for (p, _), part in zip(seated, found, strict=True) if part in self.song.parts]
+        self.musicians = [Musician(p, part, sorted({note for _, note in self.song.parts[part]} - {None})) for (p, _), part in zip(seated, found, strict=True) if self.song.parts.get(part)]
 
     async def _all(self, work: Callable[[Musician], Awaitable[None]]) -> None:
         async def one(_player: Player, m: Musician) -> None:
@@ -184,11 +184,12 @@ class Orchestra:
         early = EARLY.get(m.part, 0)
         for hits in phrases(self.song.parts[m.part], PHRASE):
             plan = [m.clock.plan(start + at - early) for at, _ in hits]
-            steps = [{'at': round(step - start + 1, 4), **m.step(note)} for (_, step), (_, note) in zip(plan, hits, strict=True)]
+            begin = plan[0][1]  # not the song's: a step can't be more than 90 s after it
+            steps = [{'at': round(step - begin, 4), **m.step(note)} for (_, step), (_, note) in zip(plan, hits, strict=True)]
             async with anyio.create_task_group() as both:
                 if not early:
                     both.start_soon(self._correct, m, [start + at + off for (at, _), (off, _) in zip(hits, plan, strict=True)])
-                self.latest = max(self.latest, await m.player.play(steps, start - 1))  # 1 s before: the first steps are earlier than their sounds
+                self.latest = max(self.latest, await m.player.play(steps, begin))
                 both.cancel_scope.cancel()
 
     async def _correct(self, m: Musician, planned: list[float]) -> None:

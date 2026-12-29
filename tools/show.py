@@ -106,6 +106,7 @@ async def show(client: Client, wanted: int, profiles: list[str], seconds: float,
     finally:
         watch.close()
         stage.close()
+        recorder.abandon()
         with anyio.CancelScope(shield=True):
             async with anyio.create_task_group() as stopping:
                 for s in players:
@@ -126,6 +127,8 @@ async def show(client: Client, wanted: int, profiles: list[str], seconds: float,
 
 
 async def main(profiles: list[str], wanted: int, seconds: float, seed: int, video: Path, song: Song | None, parts: tuple[str, ...]) -> bool:
+    if wrong := set(parts) - set(PARTS):
+        raise SystemExit(f'There is no part {", ".join(sorted(wrong))}. Known: {", ".join(PARTS)}.')
     for one in profiles:
         name, _, heap = one.partition('@')
         profile = load_by_name(HOME / 'profiles', name)
