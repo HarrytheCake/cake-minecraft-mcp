@@ -171,7 +171,7 @@ class InputTransformerTest {
 				}
 				Clicker clicker = Clicker.of(hooks);
 				clicker.scroll(10, 20, -3);
-				assertEquals("[CursorPos[7, 10.0, 20.0], Scroll[7, 0.0, -3.0]]", seen.toString());
+				assertEquals("[CursorPos[7, 10.0, 20.0], Scroll[7, 0.0, -1.0], Scroll[7, 0.0, -1.0], Scroll[7, 0.0, -1.0]]", seen.toString());
 				seen.clear();
 				clicker.key(257, Clicker.SHIFT);
 				assertEquals("[Key[7, 257, 0, 1, 1], Key[7, 257, 0, 0, 1]]", seen.toString());

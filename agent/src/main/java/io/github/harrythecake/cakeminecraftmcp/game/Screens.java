@@ -153,7 +153,7 @@ public final class Screens {
 	}
 
 	/** Main thread only. The present place of what had this id. */
-	public Spot byId(String id) {
+	public Spot byId(String id, boolean alsoInactive) {
 		Matcher parts = ID.matcher(id);
 		if (!parts.matches()) throw new BridgeError("BAD_REQUEST", "target must be an id from screen, such as 7.3 or 7.s12.");
 		Snapshot snapshot = snapshots.get(Integer.valueOf(parts.group(1)));
@@ -166,7 +166,7 @@ public final class Screens {
 		game.refuseWhileLoading();
 		ScreenReader reader = new ScreenReader(game, screen);
 		for (Element e : parts.group(2).startsWith("s") ? reader.slots : reader.widgets) {
-			if (e.thing == wanted.get()) return spot(id, reader, e);
+			if (e.thing == wanted.get()) return spot(id, reader, e, alsoInactive);
 		}
 		throw changed("What had the id " + id + " is gone, or can't be seen any more.");
 	}
@@ -176,7 +176,7 @@ public final class Screens {
 	}
 
 	/** Main thread only. The only widget with exactly this text; upper and lower case count the same. */
-	public Spot byText(String text) {
+	public Spot byText(String text, boolean alsoInactive) {
 		Object screen = game.screen();
 		if (screen == null) throw new BridgeError("NO_SUCH_WIDGET", "No screen is open.");
 		game.refuseWhileLoading();
@@ -198,11 +198,11 @@ public final class Screens {
 			throw new BridgeError("SEVERAL_WIDGETS", found.size() + " widgets have this text. Use one of these ids as target: "
 					+ found.stream().limit(MAX_NAMED).map(w -> snapshot + w.index).collect(Collectors.joining(", ")));
 		}
-		return spot(snapshot + found.get(0).index, reader, found.get(0));
+		return spot(snapshot + found.get(0).index, reader, found.get(0), alsoInactive);
 	}
 
-	private static Spot spot(String id, ScreenReader reader, Element e) {
-		if (!e.active) throw new BridgeError("WIDGET_INACTIVE", "This widget is switched off, so a click does nothing.");
+	private static Spot spot(String id, ScreenReader reader, Element e, boolean alsoInactive) {
+		if (!e.active && !alsoInactive) throw new BridgeError("WIDGET_INACTIVE", "This widget is switched off, so a click does nothing.");
 		Map<String, Object> clicked = new LinkedHashMap<>();
 		clicked.put("id", id);
 		clicked.put("type", Game.simpleName(e.thing.getClass()));

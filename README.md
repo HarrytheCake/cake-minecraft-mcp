@@ -70,7 +70,7 @@ Give two profiles to test two games at once.
 - Only programs on this PC can connect, and only with the session's secret token.
 - It ends only games it started itself: process number and start time must both match.
 - In the run folder it changes five entries of `options.txt` and keeps a copy of your first one as `options.txt.before-bridge`.
-- **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused.
+- **Singleplayer only.** On a multiplayer server everything except `mc_status` and `mc_stop` is refused, and the screens that lead onto one can only be closed.
 - Of your worlds, it replaces or deletes only its own copy, `saves/cake-minecraft-mcp`, which has a marker file in it. Delete the marker to keep that world: then the bridge leaves it alone.
 - **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. The tools can't set it.
 - A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`.

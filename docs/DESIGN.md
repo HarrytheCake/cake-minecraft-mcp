@@ -291,7 +291,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 ## Safety
 
 - **It can only be there on purpose.** Nothing loads unless Java was started with the agent and a session folder with a valid token.
-- **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, so an agent could click its way onto a server; from then on it can only look at the status and stop the game.
+- **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, but the screens that lead onto a server (server list, direct connection, adding a server) can only be closed. A mod's own way onto a server isn't recognised; there, only the status and stopping the game are left.
 - **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds or ask about one (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
 - **Java calls (planned)** reach only classes that the profile lists.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.

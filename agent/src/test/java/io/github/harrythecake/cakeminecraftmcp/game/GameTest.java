@@ -219,6 +219,18 @@ class GameTest {
 	}
 
 	@Test
+	void everyVersionKnowsTheWayOntoAServer() {
+		for (String version : new String[] {"1.12.2", "1.20.1", "1.20.4", "1.21.1", "26.4.1"}) {
+			boolean old = version.equals("1.12.2");
+			String all = Names.load(version, old ? "mcp" : "mojang").get("client.join_screens") + ",";
+			for (String part : old ? new String[] {".GuiMultiplayer", ".GuiScreenServerList", ".GuiScreenAddServer"}
+					: new String[] {".JoinMultiplayerScreen", ".DirectJoinServerScreen", version.equals("26.4.1") ? ".ManageServerScreen" : ".EditServerScreen", ".SafetyScreen"}) {
+				assertTrue(all.contains(part + ","), version + part);
+			}
+		}
+	}
+
+	@Test
 	void everyVersionKnowsTheOpenWorld() {
 		client.singleplayer = true;
 		client.level = new ClientLevel();

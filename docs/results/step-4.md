@@ -1,6 +1,6 @@
 # Step 4: compared with today's method
 
-The three checks were written down before the bridge was tried on them. **Result: go on.** The bridge found the same problems with 3 game starts instead of 4, and without new test code.
+The three checks were written down before the bridge was tried on them. **Result: go on.** The bridge missed nothing that today's method showed, needed no code in the mod, and could follow up on something odd without another start. It took 3 game starts instead of 4, but that count depends on what is counted ([below](#how-far-this-can-be-trusted)), and it was slower.
 
 **Today's method:** a self-test written into the mod, started by a script (`smoke.py`) that waits for a line in the log, plus a picture of the window. One start runs one fixed list of steps.
 
@@ -41,10 +41,10 @@ New test code was written for today's method, so that it answers the three quest
 
 | Check | Today's method | Bridge |
 |---|---|---|
-| 1 CakeBook, 8 pages × 3 languages | 1 start, 141 s, 52 new lines of Java | 1 start, 214 s, about 230 calls, most of them from a small script |
+| 1 CakeBook, 8 pages × 3 languages | 1 start, 141 s, 52 new lines of Java | 1 start, 214 s, about 230 calls, most of them from a small script outside the mod, not counted in lines |
 | 2 CakeChat, hide the selected tab and bring it back | 2 starts, 74 + 81 s, 34 new lines | 1 start, 139 s, 33 calls |
 | 3 CakeDisplay, "Which mobs…" | 1 start, 73 s, 72 new lines | 1 start, 118 s, 48 calls |
-| Together | **4 starts, 158 lines** | **3 starts, no code in the mod** |
+| Together | **4 starts, 369 s, 158 lines** | **3 starts, 471 s, no code in the mod** |
 
 What each found:
 
@@ -54,15 +54,14 @@ What each found:
 | CakeChat works | Yes, at the second start | Yes |
 | CakeDisplay works | Yes | Yes |
 | CakeDisplay's red warning runs under the Done button | In the picture | Found |
-| A link to a heading opens at the top of the page | Not covered | Found, while looking for a way to scroll |
+| A link to a heading opens at the top of the page | Not covered | Found in the first try, which isn't counted above |
 
 ## How far this can be trusted
 
-- **One start fewer is a small margin.** Today's method needed its fourth start because the new test had a mistake, not the mod. That is typical for new test code, but it's one case.
-- **The bridge's first try isn't counted.** It took two more starts, which stopped because scrolling and typing were missing.
+- **The rule "fewer starts" is met only in one way of counting.** Today's method needed its fourth start because the new test had a mistake, not the mod. The bridge had two more starts in its first try, which stopped because scrolling and typing were missing. With everything counted it's 5 starts for the bridge against 4; without both kinds of false start it's 3 against 3. The decision to go on rests on the other points: no code in the mod, nothing missed, and follow-ups without another start.
 - **Today's method came second and wasn't blind.** By then the planted fault was known. The table says what its pictures show, not that somebody would have seen it.
-- **A dead link wouldn't have been seen in either way.** It looks like a good one. The bridge would have to click each link; code can check them all at once.
-- **The bridge is slower for long lists.** Each step is a call. For many pages of the same kind, code in the mod wins.
+- **"No broken link" in check 1 went unchecked in both ways.** A dead link looks like a good one. The bridge would have to click each link; code can check them all at once.
+- **The bridge was slower**, for check 3 too (118 against 73 s). Each step is a call. For many pages of the same kind, code in the mod wins.
 - **Repeating is free with a self-test.** The bridge has to do its steps again, or a script has to.
 
 ## What follows

@@ -97,7 +97,7 @@ public abstract class Clicker {
 		click(x, y, button);
 	}
 
-	/** Turns the wheel over a point; more than 0 is up. */
+	/** Turns the wheel over a point by whole notches; more than 0 is up. */
 	public void scroll(double x, double y, double amount) {
 		throw notYet("scroll");
 	}

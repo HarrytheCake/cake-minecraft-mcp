@@ -62,7 +62,7 @@ A fresh reviewer found no way for an agent to reach another world by itself, but
 - **Closing works on 1.20.1, 1.21.1 and 26.4.1 as well.** Before, the list of worlds was a dead end there.
 - Smaller ones: Realms counts as a world screen; a click that was withdrawn is no longer called "sent"; the time limit for regular expressions covers reading the pattern; wrong advice in `WORLD_NOT_OPENED`.
 
-Known limits: a mod's own world list that isn't based on Minecraft's isn't recognised. The game handles a click a moment after the bridge has checked the screen, so a screen that opens by itself in that moment gets the click.
+Known limits: a mod's own world list that isn't based on Minecraft's isn't recognised. The game handles a click a moment after the bridge has checked the screen, so a screen that opens by itself in that moment gets the click. Closing the question about a backup may leave that world locked until the game restarts; this follows from the code and wasn't tried in the game.
 
 ## Good to know
 

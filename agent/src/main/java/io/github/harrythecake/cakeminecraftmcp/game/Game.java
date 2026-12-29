@@ -129,9 +129,15 @@ public final class Game {
 		}, limitMs);
 	}
 
-	/** Like {@link #act}, for work that can change a world: only the bridge's copy, unless the author allows others. */
+	/**
+	 * Like {@link #act}, for work that can change a world: only the bridge's copy, unless the author allows others. Never on
+	 * the way onto a server.
+	 */
 	public <T> T change(Callable<T> work) {
 		return act(() -> {
+			if (shows("client.join_screens")) {
+				throw new BridgeError("MULTIPLAYER_REFUSED", "This screen leads onto a server, and the bridge only acts in singleplayer. mc_open_screen with close leaves it.");
+			}
 			if (!allowOtherWorlds) refuseOtherWorlds();
 			return work.call();
 		});

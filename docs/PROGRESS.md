@@ -5,8 +5,8 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | Step | State |
 |---|---|
 | 1 to 3 | Done and pushed. Results: [1](results/step-1.md), [2](results/step-2.md), [3](results/step-3.md) |
-| World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)); final tests, then push |
-| 4 Compare with today's method | Done, [result](results/step-4.md): go on. In review |
+| World limit (after step 3) | Reviewed, findings fixed ([result](results/step-3.md#the-world-limit-second-review)), pushed |
+| 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
 | 5 `mc_use` and `mc_call` | – |
 | 6 Names check, other four versions, KubeJS | – |
 | 7 Skill in skills-minecraft | – |
@@ -19,7 +19,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 4c The bridge: 3 starts, the same problems found
 - [x] `mc_type` and `mc_scroll` on 1.20.4 (the agent part should fit 1.13 to 26.2), agent and server
 - [x] 4d `results/step-4.md`, decide whether to go on
-- [ ] 4e Review, fixes, push
+- [x] 4e Review, fixes, push
 
 ## Step 5: `mc_use` and `mc_call` on 1.20.4
 

@@ -4,6 +4,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.Args;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
 import io.github.harrythecake.cakeminecraftmcp.game.Game;
+import io.github.harrythecake.cakeminecraftmcp.game.Names;
 import io.github.harrythecake.cakeminecraftmcp.game.Screens;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -46,11 +47,19 @@ public final class ClickOperations {
 		operations.put("click", this::click);
 		operations.put("scroll", this::scroll);
 		operations.put("type", this::type);
-		game.needs("type", screens::checkFocus);
+		game.needs("type", () -> {
+			checkLibrary();
+			screens.checkFocus();
+		});
+		game.needs("scroll", this::checkLibrary);
 		game.needs("click", () -> {
 			game.names().check(game.client().getClass(), "client.gui_width");
 			game.names().check(game.client().getClass(), "client.gui_height");
 		});
+	}
+
+	private void checkLibrary() {
+		if (!game.names().has("input.glfw")) throw new BridgeError(Names.MISSING, "The bridge can type and scroll only from Minecraft 1.13 to 26.2.");
 	}
 
 	private Map<String, Object> window() {
@@ -78,7 +87,10 @@ public final class ClickOperations {
 	private synchronized Map<String, Object> scroll(Map<String, Object> args) throws InterruptedException {
 		Place place = new Place(args, false);
 		double amount = Args.number(args, "amount", null);
-		if (!(Math.abs(amount) <= MAX_SCROLL) || amount == 0) throw Args.bad("amount must be between -" + MAX_SCROLL + " and " + MAX_SCROLL + ", but not 0.");
+		if (!(Math.abs(amount) <= MAX_SCROLL) || amount == 0 || amount % 1 != 0) {
+			throw Args.bad("amount must be a whole number between -" + MAX_SCROLL + " and " + MAX_SCROLL + ", but not 0.");
+		}
+		game.require("scroll");
 		place.await();
 		Map<String, Object> result = send("scroll", 0, () -> {
 			double[] at = place.find();
@@ -98,6 +110,7 @@ public final class ClickOperations {
 		int modifiers = modifiers(args);
 		if (text != null && modifiers != 0) throw Args.bad("shift and ctrl belong to key. Write capital letters in text.");
 		int code = key == null ? 0 : keyCode(key);
+		if ((modifiers & Clicker.CTRL) != 0 && code == 'B') throw Args.bad("Ctrl+B would switch the narrator and save that in the author's settings.");
 		if ((modifiers & Clicker.CTRL) != 0 && (code == 'C' || code == 'V' || code == 'X')) {
 			throw Args.bad("Ctrl with C, V or X would use the author's own clipboard.");
 		}
@@ -111,7 +124,11 @@ public final class ClickOperations {
 				else clicker.key(code, modifiers);
 			};
 		});
-		result.put("focused", game.onMainThread(screens::focused));
+		try {
+			result.put("focused", game.onMainThread(screens::focused));
+		} catch (BridgeError e) {
+			throw new BridgeError(e.code(), "The " + (text != null ? "text" : "key") + " was sent. After that: " + e.getMessage());
+		}
 		return result;
 	}
 
@@ -136,10 +153,13 @@ public final class ClickOperations {
 		private final double x;
 		private final double y;
 		private final boolean gui;
+		/** The wheel works over a widget that is switched off too. */
+		private final boolean alsoInactive;
 		/** The widget or slot, once {@link #find} has run. Null for a point. */
 		Map<String, Object> found;
 
 		Place(Map<String, Object> args, boolean needed) {
+			alsoInactive = !needed;
 			target = Args.text(args, "target");
 			text = Args.text(args, "text");
 			atPoint = args.get("x") != null || args.get("y") != null;
@@ -166,7 +186,7 @@ public final class ClickOperations {
 			if (size[0] <= 0 || size[1] <= 0) throw new BridgeError("WINDOW_MINIMISED", "The game's window is minimised.");
 			double[] at = atPoint ? new double[] {x, y} : new double[] {size[0] / 2.0, size[1] / 2.0};
 			if (target != null || text != null) {
-				Screens.Spot spot = target != null ? screens.byId(target) : screens.byText(text);
+				Screens.Spot spot = target != null ? screens.byId(target, alsoInactive) : screens.byText(text, alsoInactive);
 				found = spot.clicked;
 				at = inWindow(spot.x, spot.y, size);
 			} else if (atPoint && gui) {

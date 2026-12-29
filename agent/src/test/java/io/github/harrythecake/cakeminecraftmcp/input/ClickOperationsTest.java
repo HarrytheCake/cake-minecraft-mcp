@@ -15,6 +15,8 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.DirectJoinServerScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -245,7 +247,52 @@ class ClickOperationsTest {
 				{"amount", 1.0, "x", 1.0, "y", 1.0, "text", "Options..."}, {"amount", 1.0, "x", 900.0, "y", 1.0}}) {
 			assertEquals("BAD_REQUEST", codeOf("scroll", wrong), Arrays.toString(wrong));
 		}
-		assertEquals(3, clicker.clicks);
+		assertEquals("Quit Game", ((Map<?, ?>) run("scroll", "amount", 1.0, "text", "Quit Game").get("at")).get("text")); // switched off, but the wheel works over it
+		assertEquals(4, clicker.clicks);
+	}
+
+	@Test
+	void theStatusSaysWhereTypingAndScrollingAreMissing() {
+		for (String[] one : new String[][] {{"26.4.1", "mojang"}, {"1.12.2", "mcp"}}) {
+			client.level = null;
+			add(new Game(Names.load(one[0], one[1]), client));
+			String missing = game.status().get("not_available").toString();
+			assertTrue(missing.contains("operation=scroll") && missing.contains("operation=type"), missing);
+			assertEquals("NOT_ON_THIS_VERSION", codeOf("scroll", "amount", 1.0));
+			assertEquals("NOT_ON_THIS_VERSION", codeOf("type", "key", "enter"));
+		}
+		add(new Game(Names.load("1.21.1", "mojang"), client));
+		assertFalse(game.status().get("not_available").toString().contains("operation=scroll"));
+	}
+
+	/** A connection can't be taken back, and only the author may use one. */
+	@Test
+	void theWayOntoAServerIsClosed() throws Exception {
+		show(new DirectJoinServerScreen());
+		assertEquals("MULTIPLAYER_REFUSED", codeOf("type", "text", "example.org"));
+		assertEquals("MULTIPLAYER_REFUSED", codeOf("click", "x", 1.0, "y", 1.0));
+		add(new Game(Names.load("1.20.4", "mojang"), client, true)); // the author allows other worlds, not servers
+		assertEquals("MULTIPLAYER_REFUSED", codeOf("type", "key", "enter"));
+		assertEquals(0, clicker.clicks);
+	}
+
+	/** The text is in the game by then, so it must not be typed again. */
+	@Test
+	void aFreezeAfterTypingSaysThatItWasSent() {
+		show(new InventoryScreen(null) {
+			@Override
+			public GuiEventListener getFocused() {
+				try {
+					Thread.sleep(700);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return null;
+			}
+		});
+		add(new Game(Names.load("1.20.4", "mojang"), client, 300L));
+		BridgeError e = assertThrows(BridgeError.class, () -> run("type", "text", "a"));
+		assertTrue(e.getMessage().contains("was sent"), e.getMessage());
 	}
 
 	@Test
@@ -292,10 +339,10 @@ class ClickOperationsTest {
 		show(new InventoryScreen(null));
 		char[] tooLong = new char[1001];
 		Arrays.fill(tooLong, 'a');
-		// f11 would change the author's settings, and with Ctrl these three use the author's own clipboard
+		// f11 would change the author's settings, and with Ctrl these use the author's own clipboard or switch the narrator on
 		for (Object[] wrong : new Object[][] {{}, {"text", "a", "key", "enter"}, {"text", ""}, {"text", "a\nb"}, {"text", "a\u007f"}, {"text", new String(tooLong)},
 				{"text", "a", "ctrl", true}, {"text", "a", "shift", true}, {"key", "f11"}, {"key", "Entr"}, {"key", "c", "ctrl", true},
-				{"key", "x", "ctrl", true}, {"key", "V", "ctrl", true}, {"key", "insert", "shift", true}}) {
+				{"key", "x", "ctrl", true}, {"key", "V", "ctrl", true}, {"key", "b", "ctrl", true}, {"key", "insert", "shift", true}}) {
 			assertEquals("BAD_REQUEST", codeOf("type", wrong), Arrays.toString(wrong));
 		}
 		show(null);

@@ -50,7 +50,9 @@ final class GlfwClicker extends Clicker {
 		Object[] wheel = callback("glfwSetScrollCallback");
 		hooks.pointAt(x, y);
 		call(game, PACKAGE + "GLFWCursorPosCallbackI", move[2], "invoke", move[1], x, y);
-		call(game, PACKAGE + "GLFWScrollCallbackI", wheel[2], "invoke", wheel[1], 0.0, amount);
+		for (int i = 0; i < Math.abs(amount); i++) { // as a real wheel does it: the hotbar, for one, moves by one slot for each event
+			call(game, PACKAGE + "GLFWScrollCallbackI", wheel[2], "invoke", wheel[1], 0.0, Math.signum(amount));
+		}
 	}
 
 	@Override

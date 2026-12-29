@@ -134,11 +134,11 @@ class ScreensTest {
 	}
 
 	Screens.Spot byId(String id) {
-		return game.act(() -> screens.byId(id));
+		return game.act(() -> screens.byId(id, false));
 	}
 
 	Screens.Spot byText(String text) {
-		return game.act(() -> screens.byText(text));
+		return game.act(() -> screens.byText(text, false));
 	}
 
 	static String code(org.junit.jupiter.api.function.Executable e) {
