@@ -78,6 +78,8 @@ final class ScreenReader {
 	private final Class<?> list;
 	private final Class<?> row;
 	private final Class<?> slot;
+	/** Only where an item doesn't know its own name. */
+	private final Class<?> registry;
 	private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 	private int visits;
 
@@ -94,6 +96,7 @@ final class ScreenReader {
 		list = game.type("list.class");
 		row = usesFields(names) ? null : game.type("row.class");
 		slot = game.type("slot.class");
+		registry = names.has("registry.class") ? game.type("registry.class") : null;
 		int[] size = game.guiSize();
 		Area window = new Area(0, 0, size[0], size[1]);
 		children(screen, window, 0);
@@ -113,6 +116,7 @@ final class ScreenReader {
 		check(game, "container.children", "widget.text", "widget.x", "widget.y", "widget.width", "widget.height", "widget.active",
 				"widget.visible", "textbox.value", "list.row_width", "inventory.left",
 				"inventory.top", "inventory.slots", "slot.x", "slot.y", "slot.active", "slot.empty", "slot.item", "slot.name", "slot.count");
+		if (names.has("registry.class")) names.checkCall(names.check(game.type("registry.class"), "registry.items"), "registry.key", names.check(game.type("slot.class"), "slot.item"));
 		if (names.has("list.left") || !game.type("widget.class").isAssignableFrom(game.type("list.class"))) check(game, "list.left", "list.top", "list.right", "list.bottom");
 		if (usesFields(names)) {
 			check(game, "textbox.x", "textbox.y", "textbox.width", "textbox.height", "textbox.active", "textbox.visible", "list.size",
@@ -120,7 +124,8 @@ final class ScreenReader {
 			names.checkCall(game.type("list.class"), "list.entry", int.class);
 			return;
 		}
-		check(game, "list.row_left", "row.text");
+		check(game, "list.row_left");
+		if (names.has("row.text")) check(game, "row.text"); // before 1.17 a row can't say what is on it
 		names.checkCall(game.type("list.class"), "list.row_top", int.class);
 		names.checkCall(game.type("list.class"), "list.row_bottom", int.class);
 	}
@@ -316,7 +321,7 @@ final class ScreenReader {
 
 	String text(Element of) {
 		if (widget.isInstance(of.thing)) return text(names, widget, of.thing, "widget.text");
-		if (row != null && row.isInstance(of.thing)) return text(names, row, of.thing, "row.text");
+		if (row != null && row.isInstance(of.thing) && names.has("row.text")) return text(names, row, of.thing, "row.text");
 		if (slot.isInstance(of.thing) && hasItem(of)) return text(names, slot, of.thing, "slot.name");
 		return "";
 	}
@@ -349,6 +354,12 @@ final class ScreenReader {
 		return entry;
 	}
 
+	/** The item's name in the game's list of items, where the item itself doesn't know it. */
+	private String registered(Object inSlot) {
+		Object items = names.follow(registry, null, "registry.items");
+		return String.valueOf(names.call(registry, items, "registry.key", names.follow(slot, inSlot, "slot.item")));
+	}
+
 	Map<String, Object> describeSlot(String id, Element of) {
 		Map<String, Object> entry = new LinkedHashMap<>();
 		entry.put("id", id);
@@ -356,7 +367,7 @@ final class ScreenReader {
 		entry.put("x", of.area.left);
 		entry.put("y", of.area.top);
 		if (hasItem(of)) {
-			String item = text(names, slot, of.thing, "slot.item");
+			String item = names.has("registry.class") ? cut(orElse("", () -> registered(of.thing))) : text(names, slot, of.thing, "slot.item");
 			if (!item.isEmpty()) entry.put("item", item); // empty: a mod forgot to register it
 			entry.put("name", text(of));
 			entry.put("count", orElse(0, () -> number(slot, of.thing, "slot.count")));

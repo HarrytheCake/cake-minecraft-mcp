@@ -11,6 +11,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
 | 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. Merged into its `main` on 2026-12-29 (pull requests 16 and 17) |
 | 8 Twelve-game test | Done, [result](results/step-8.md): twelve games of 1.12.2 pass, and eight of the five versions. Reviewed, findings fixed, pushed |
+| 9 More versions, and Yarn's names | Built, [result](results/step-9.md). Ten new sessions passed. Still open: nine sessions, the review, the push |
 
 ## Step 4: compare with today's method
 
@@ -80,3 +81,13 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] The show with sixteen games that fill the screen, and with music at the end ([result](results/show.md#sixteen-games-and-music))
 - [x] Fresh review; everything important is fixed, with a test except for two small checks of the show's input. The important one: several clicks and a text in one step of `mc_play` went to the game together, so on versions with GLFW (seen on 1.20.4) they could get past the server list, which is closed for the bridge, to its Direct Connection screen. Now the screen is checked before each click. Also: 500 steps never fitted into 20 s, a request over 64 KiB was refused, a cancelled `mc_play` went on for up to two minutes, and the show left recorders and files behind after an error, called a video without pictures good, and didn't correct games after a long pause. The full session passed again on all five versions, and a show with four games
 - [x] Pushed
+
+## Step 9: more versions, and Yarn's names
+
+- [x] 9a Mojang's names for every release from 1.16. Found and fixed: commands before 1.19 and on 1.19.1 and 1.19.2, opening a world before 1.20, item ids before 1.18.2
+- [x] 9b Yarn's names for every release from 1.16 to 1.21.11 (`tools/yarn_names.py`), checked by `tools/names_check.py`. Names that don't match the profile are reported in both directions
+- [x] 9c `testbeds/fabric-any`: any release from 1.16 with one project
+- [x] 9d Full session on seven new versions of Fabric, and on three with Yarn's names
+- [ ] 9e Full session on 1.12.2, 1.20.1, 1.21.1 and 26.4.1 again, because the agent changed (1.20.4 passed)
+- [ ] 9f Full session on 1.19.4, 1.21.8 and 1.21.10, and with Yarn's names on 1.20.1 and 1.21.1. The versions that pass go into `SUPPORTED` in `mcp_server.py`, the README and the design
+- [ ] 9g Fresh review, fixes, push. Then the skill in skills-minecraft: its branch `game-bridge-play` names these versions, so it goes out after this

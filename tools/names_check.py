@@ -3,7 +3,7 @@
     python tools/names_check.py                 a table: which names file fits which release, and what is missing
     python tools/names_check.py 1.21.5 26.1     only these releases, with the reason for each missing name
 
-It downloads the game and its names from Mojang, and MCP names from Forge's Maven for 1.12. Only a list of the names is
+It downloads the game and its names from Mojang, MCP names from Forge's Maven for 1.12, and Yarn's from Fabric's. Only a list of the names is
 kept, in ~/.cake-minecraft-mcp/names-check. Never commit it: Mojang's names may be used, but not passed on.
 
 A name that fits only means that it exists. Whether it does the same is checked in the running game.
@@ -24,6 +24,8 @@ from typing import NamedTuple
 
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 FORGE = 'https://maven.minecraftforge.net/de/oceanlabs/mcp/'
+YARN = 'https://maven.fabricmc.net/net/fabricmc/yarn/'
+YARN_BUILDS = 'https://meta.fabricmc.net/v2/versions/yarn/'
 CACHE = Path.home() / '.cake-minecraft-mcp' / 'names-check'
 NAMES = Path(__file__).resolve().parent.parent / 'agent/src/main/resources/names'
 RELEASES = NAMES.parent / 'releases.properties'  # release without a file of its own -> the one the agent uses there
@@ -32,7 +34,7 @@ PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int',
 
 # What the agent does with each key. A new key must be added here too; a test checks that.
 CLASSES = {'client.class', 'client.gui_class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class',
-           'hit.entity_class', 'pos.class', 'level.class', 'server.class', 'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
+           'hit.entity_class', 'pos.class', 'level.class', 'server.class', 'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class', 'registry.class'}
 CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
 # Screens the bridge must not touch: servers, Realms, friends, and what can change the author's worlds. The agent only knows
 # those in its lists, so a new one of the game has to be noticed here.
@@ -40,14 +42,17 @@ SENSITIVE = re.compile(r'com\.mojang\.realmsclient\..*Screen|net\.minecraft\.cli
                        r'|\w*(?:Join|Edit|Manage)Server\w*Screen|dialog\.DialogScreen|worldselection\.(?:Select|Create|Edit|Optimize)World\w*Screen'
                        r'|ConfirmScreen|\w*(?:BackupConfirm|DatapackLoadFailure|RecoverWorldData|FileFixerAborted)\w*Screen)'
                        r'|Gui(?:Multiplayer|ScreenServerList|ScreenAddServer|ScreenRealmsProxy|WorldSelection|CreateWorld|WorldEdit|YesNo))')
-WORDS = {'screenshot.args', 'connection.command_prefix'}
+WORDS = {'screenshot.args', 'connection.command_prefix', 'connection.command_args', 'client.open_world_args'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
-CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'client.open_world': ['java.lang.String', 'java.lang.String', 'null'], 'connection.command': ['java.lang.String'],
+CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'],
          'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],
          'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'],
-         'screen.key': ['char', 'int'], 'list.entry': ['int'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
+         'registry.key': ['@slot.item'], 'screen.key': ['char', 'int'], 'list.entry': ['int'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
+# Calls whose arguments differ between versions: the words for them are in the names file, or these.
+WORD_CALLS = {'client.open_world': ('client.open_world_args', 'name'), 'connection.command': ('connection.command_args', 'line')}
+WORD_TYPES = {'name': 'java.lang.String', 'line': 'java.lang.String', 'null': 'null', 'screen': '@client.screen'}
 PATHS = set('''client.instance client.screen client.overlay client.level client.stop client.singleplayer client.tick client.gui_width client.gui_height
-    client.world_folder client.connection client.keys client.player client.server client.hit screenshot.target
+    registry.items client.world_folder client.connection client.keys client.player client.server client.hit screenshot.target
     key.name key.clicks key.down player.x player.eye_y player.z player.yaw player.pitch entity.type entity.name entity.uuid
     hit.type hit.block hit.side hit.entity pos.x pos.y pos.z level.dimension screen.title screen.closes_on_esc screen.close
     container.children container.focused widget.text widget.x widget.y widget.width widget.height widget.active widget.visible
@@ -179,6 +184,35 @@ def from_mcp(jar: bytes, srg: str, names: dict[str, str]) -> dict[str, Class]:
     return from_jar(jar, class_names, member_names)
 
 
+def yarn_names(jar: bytes, tiny: str) -> tuple[dict[str, str], dict[tuple[str, ...], str]]:
+    """Obfuscated class -> Yarn's name, and class, member and a method's descriptor -> Yarn's name. Yarn names a method
+    only where it first appears, so the classes below it get the name too."""
+    class_names, member_names, owner = {}, {}, ''
+    for line in tiny.splitlines()[1:]:
+        kind, *words = line.strip('\t').split('\t')
+        if line.startswith('c\t'):
+            owner = words[0]
+            class_names[owner] = words[-1]
+        elif line.startswith('\tm\t'):
+            member_names[owner, words[1], words[0]] = words[-1]
+        elif line.startswith('\tf\t'):
+            member_names[owner, words[1]] = words[-1]
+    classes = {name: ([parent, *interfaces], methods) for name, parent, interfaces, _, methods in classes_in(jar)}
+
+    def above(name: str):
+        for one in classes.get(name, ((), ()))[0]:
+            yield one
+            yield from above(one)
+    inherited = {}
+    for name, (_, methods) in classes.items():
+        for m, descriptor in methods:
+            if (name, m, descriptor) not in member_names:
+                found = next((member_names[one, m, descriptor] for one in above(name) if (one, m, descriptor) in member_names), None)
+                if found:
+                    inherited[name, m, descriptor] = found
+    return class_names, member_names | inherited
+
+
 # ---- What the agent would find ----
 
 class Missing(Exception):
@@ -261,23 +295,40 @@ class Checker:
                     self.a_class(one.strip())
                 elif not any(name.startswith(one.strip()) for name in self.game):
                     raise Missing(f'there is no class in {one.strip()}')
-        elif key in CALLS:
-            self.call(self.start(key), value, [self.of_type(a) for a in CALLS[key]])
-        elif key == 'screenshot.method':
-            self.call(self.of_type('@screenshot.class'), value, [self.of_type(ARGUMENTS[a]) for a in self.names['screenshot.args'].split(',')])
-        elif key in PATHS:
-            self.end(self.start(key), value)
         elif key not in WORDS:
+            given = self.given(key)
+            if given is None:
+                self.end(self.start(key), value)
+            else:
+                self.call(self.start(key), value, given)
+
+    def given(self, key: str) -> list[str] | None:
+        """The types of the arguments that the agent calls it with, or None for a path without any."""
+        if key in PATHS:
+            return None
+        if key in CALLS:
+            words = CALLS[key]
+        elif key in WORD_CALLS:
+            words = [WORD_TYPES[a] for a in self.names.get(*WORD_CALLS[key]).split(',')]
+        elif key == 'screenshot.method':
+            words = [ARGUMENTS[a] for a in self.names['screenshot.args'].split(',')]
+        else:
             sys.exit(f"The names check doesn't know {key}. Add it to tools/names_check.py.")
+        return [self.of_type(a) for a in words]
 
 
-def unguarded(names: dict[str, str], game: dict[str, Class]) -> list[str]:
+def unguarded(names: dict[str, str], game: dict[str, Class], sensitive: list[str] | None = None) -> list[str]:
+    """Screens to refuse that no list has. `sensitive`: their names, if they aren't Mojang's or MCP's."""
     listed = [one.strip() for key in CLASS_LISTS if key in names for one in names[key].split(',')]
-    return sorted(name for name in game if '$' not in name and SENSITIVE.fullmatch(name)
-                  and not any(name.startswith(one) if one.endswith('.') else name == one for one in listed))
+    return sorted(name for name in (sensitive_of(game) if sensitive is None else sensitive)
+                  if not any(name.startswith(one) if one.endswith('.') else name == one for one in listed))
 
 
-def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
+def sensitive_of(game: dict[str, Class]) -> list[str]:
+    return [name for name in game if '$' not in name and SENSITIVE.fullmatch(name)]
+
+
+def check(names: dict[str, str], game: dict[str, Class], sensitive: list[str] | None = None) -> dict[str, str]:
     """Key -> why it doesn't fit. What hangs on a class that is missing isn't listed again."""
     checker, missing = Checker(names, game), {}
     for key in sorted(names, key=lambda k: (k not in CLASSES, list(names).index(k))):
@@ -290,7 +341,7 @@ def check(names: dict[str, str], game: dict[str, Class]) -> dict[str, str]:
     if not {'list.class', 'widget.class'} & set(missing) and {'list.class', 'widget.class'} <= set(names) and 'list.left' not in names:
         if names['widget.class'] not in checker.family(names['list.class']):
             missing['list.left'] = f'{names["list.class"]} is no widget, so its own area is needed'
-    if screens := unguarded(names, game):
+    if screens := unguarded(names, game, sensitive):
         missing['screens to refuse'] = 'in no list: ' + ', '.join(screens)
     return missing
 
@@ -306,6 +357,35 @@ def read_names(file: Path) -> dict[str, str]:
 def download(url: str) -> bytes:
     with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'cake-minecraft-mcp names check'}), timeout=120) as r:
         return r.read()
+
+
+def versions() -> list[dict]:
+    return json.loads(download(MANIFEST))['versions']
+
+
+def files_of(version: dict) -> dict:
+    return json.loads(download(version['url']))['downloads']
+
+
+def client_jar(version: dict) -> bytes:
+    return download(files_of(version)['client']['url'])
+
+
+def mojang_mappings(version: dict) -> str:
+    return download(files_of(version)['client_mappings']['url']).decode()
+
+
+def yarn_mappings(version: str) -> str:
+    """The newest build's file with the obfuscated names, Fabric's intermediary ones and Yarn's."""
+    build = json.loads(download(f'{YARN_BUILDS}{version}?limit=1'))[0]['version']
+    name = build.replace('+', '%2B')
+    with zipfile.ZipFile(io.BytesIO(download(f'{YARN}{name}/yarn-{name}-mergedv2.jar'))) as z:
+        return z.read('mappings/mappings.tiny').decode()
+
+
+def has_yarn(version: str) -> bool:
+    """Whether Yarn has names for a release that the bridge can use. Newer ones ship with Mojang's."""
+    return (1, 16) <= number(version) <= (1, 21, 11)
 
 
 def number(version: str) -> tuple[int, ...]:
@@ -351,6 +431,41 @@ def game_of(version: dict) -> dict[str, Class]:
     return game
 
 
+def yarn_game_of(version: dict) -> tuple[dict[str, Class], list[str]]:
+    """The game with Yarn's names, and those of the screens to refuse, which are known by Mojang's names."""
+    file = CACHE / f'{version["id"]}-yarn.json.gz'
+    if not file.exists():
+        print(f'downloading {version["id"]} with Yarn\'s names ...', file=sys.stderr, flush=True)
+        jar = client_jar(version)
+        classes, members = yarn_names(jar, yarn_mappings(version['id']))
+        shorts = {left: short.rstrip(':') for left, short in (line.split(' -> ') for line in mojang_mappings(version).splitlines() if line.endswith(':') and ' -> ' in line)}
+        sensitive = [classes.get(short.replace('.', '/'), short).replace('/', '.') for left, short in shorts.items() if '$' not in left and SENSITIVE.fullmatch(left)]
+        CACHE.mkdir(parents=True, exist_ok=True)
+        part = file.with_suffix('.part')
+        part.write_bytes(gzip.compress(json.dumps([from_jar(jar, classes, members), sensitive]).encode()))
+        part.replace(file)
+    game, sensitive = json.loads(gzip.decompress(file.read_bytes()))
+    return {name: Class(c[0], tuple(c[1]), c[2], [(m[0], tuple(m[1]), m[2]) for m in c[3]]) for name, c in game.items()}, sensitive
+
+
+def check_yarn(versions: list[dict], files: dict[str, dict[str, str]], listed: dict[str, str]) -> int:
+    """The same for projects with Yarn's names: a file of its own, or the one that releases.properties names."""
+    broken = 0
+    for version in versions:
+        id = version['id']
+        of = id if id in files else listed.get(id, id)
+        if of not in files:
+            print(f'{id:9} yarn: no names file')
+            broken += 1
+            continue
+        missing = check(files[of], *yarn_game_of(version))
+        broken += bool(missing)
+        print(f'{id:9} yarn: {"own file" if of == id else "file of " + of:15} {len(files[of]) - len(missing):3} of {len(files[of]):3} fit')
+        for key, why in missing.items():
+            print(f'            {key}: {why}')
+    return broken
+
+
 def wrong_in_list(release: str, fits: list[str], listed: dict[str, str]) -> str | None:
     """What releases.properties has to change for this release. `fits`: the files that fit it fully, the best one first."""
     if release in fits:
@@ -362,15 +477,14 @@ def wrong_in_list(release: str, fits: list[str], listed: dict[str, str]) -> str 
 
 def main(wanted: list[str]) -> int:
     files = {tuple(f.stem.split('-', 1)): read_names(f) for f in NAMES.glob('*.properties')}
-    versions = releases(json.loads(download(MANIFEST))['versions'])
-    unknown = set(wanted) - {v['id'] for v in versions}
+    every = releases(versions())
+    unknown = set(wanted) - {v['id'] for v in every}
     if unknown:
         sys.exit(f'no such release from 1.12 on: {", ".join(sorted(unknown))}')
     broken, listed = 0, read_names(RELEASES)
-    for version in versions:
+    every = [v for v in every if not wanted or v['id'] in wanted]
+    for version in every:
         id = version['id']
-        if wanted and id not in wanted:
-            continue
         if not names_of(id):
             print(f'{id:9} not checked: no Mojang names exist, and there is no names file with others')
             continue
@@ -386,6 +500,7 @@ def main(wanted: list[str]) -> int:
             if wanted:
                 for key, why in missing.items():
                     print(f'            {key}: {why}')
+    broken += check_yarn([v for v in every if has_yarn(v['id'])], {of: names for (of, kind), names in files.items() if kind == 'yarn'}, listed)
     return 1 if broken else 0
 
 

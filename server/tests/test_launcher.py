@@ -201,11 +201,9 @@ def test_a_screen_before_the_world_may_take_its_time_if_it_changes(setup, monkey
     assert launcher.start(profile, open_world=True).status()['state'] == 'in_world'
 
 
-@pytest.mark.parametrize('version', ['1.19.4', '1.13', 'nonsense'])
-def test_a_world_on_a_version_without_quick_play(setup, version):
+def test_a_world_on_a_version_nobody_knows(setup):
     launcher, profile = with_world(setup)
-    error = code(lambda: launcher.start(replace(profile, mc_version=version), open_world=True))
-    assert error.code == 'NOT_ON_THIS_VERSION' and '1.20' in str(error)
+    assert code(lambda: launcher.start(replace(profile, mc_version='nonsense'), open_world=True)).code == 'NOT_ON_THIS_VERSION'
     assert not (setup.root / 'home').exists() and not profile.run_dir.exists()
 
 
@@ -225,6 +223,7 @@ def test_the_agent_opens_the_world_on_1_12(setup, mode):
 def test_versions_with_quick_play(version):
     from cake_minecraft_mcp.launcher import has_quick_play
     assert has_quick_play(version)
+    assert not has_quick_play('1.12.2') and not has_quick_play('1.19.4')
 
 
 def test_a_world_of_the_author_stops_the_start(setup):

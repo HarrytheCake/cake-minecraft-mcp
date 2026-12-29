@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -93,6 +94,38 @@ class GameOperationsTest {
 		run("command", "command", " /time set night ");
 		run("command", "command", "//wand"); // WorldEdit
 		assertEquals("[time set day @main, time set night @main, /wand @main]", client.player.connection.commands.toString());
+	}
+
+	/** 1.19.2: the shorter way refuses every command with a message in it, and only says so in its result. */
+	@Test
+	void aCommandCanNeedASecondArgument() throws Exception {
+		use(new Game(NamesTest.changed("client.connection", "player", "connection.command", "commandSigned", "connection.command_args", "line,null"), client, 1000));
+		enterWorld();
+		assertEquals("[]", missing("command"));
+		run("command", "command", "say hello");
+		assertEquals("[signed say hello with null]", client.player.connection.commands.toString());
+	}
+
+	/** Operations with this name among those that don't work here. */
+	String missing(String operation) {
+		return ((List<?>) game.status().get("not_available")).stream().map(m -> ((Map<?, ?>) m).get("operation")).filter(operation::equals).collect(Collectors.toList()).toString();
+	}
+
+	/** Before 1.20 the game can't start with a world. */
+	@Test
+	void eachVersionOpensAWorldInItsOwnWay() throws Exception {
+		String[][] ways = {{"loadLevel", "name", "[cake-minecraft-mcp]"}, {"createWorldOpenFlows().loadLevel", "screen,name", "[cake-minecraft-mcp after TitleScreen]"}};
+		show(new Minecraft.TitleScreen());
+		for (String[] way : ways) {
+			client.opened.clear();
+			use(new Game(NamesTest.changed("client.open_world", way[0], "client.open_world_args", way[1]), client, 1000));
+			assertEquals("[]", missing("open_world"));
+			run("open_world");
+			for (int i = 0; i < 300 && client.opened.isEmpty(); i++) Thread.sleep(10);
+			assertEquals(way[2], client.opened.toString());
+		}
+		use(new Game(NamesTest.changed("client.open_world", "loadLevel", "client.open_world_args", "screen,name"), client, 1000));
+		assertEquals("[open_world]", missing("open_world"));
 	}
 
 	/** The author's own worlds are none of an agent's business. */

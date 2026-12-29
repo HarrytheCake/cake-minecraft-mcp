@@ -108,7 +108,7 @@ Everything that has to know Minecraft: the current screen, widgets, slots, comma
 - **Names files.** Each lists the Minecraft classes, methods and fields the bridge uses on one version. `releases.properties` says which other releases can use the same file. In a list of screens, an entry that ends with a dot stands for a whole package. The aim is to use as few names as possible.
 - **Variants.** Where Minecraft changed how something works, not just its name, there's one small Java class per way of doing it. Example: commands went through normal chat before 1.19 and have their own path since.
 - **Paths, not only names.** Things move between classes: the current screen is `screen` on the main class in 1.20.4, and `gui.screen()` in 26.4.1. A names file can hold such a path.
-- **Name sets.** A dev client uses the names its project chose. Version 1 supports Mojang's names (1.14.4 and newer) and MCP names (Forge 1.12 – 1.16). Yarn names, used by many Fabric projects, come next. **(proposal)**
+- **Name sets.** A dev client uses the names its project chose. There are files for Mojang's names (1.16 and newer), MCP names (1.12) and Yarn's (1.16 to 1.21.11, where it ends). `tools/yarn_names.py` writes the Yarn files from those with Mojang's names, through the obfuscated names that both sets share. Yarn is in the public domain (CC0). A release's own file comes first, then the one in `releases.properties`.
 
 If a name is missing, only the tools that need it are switched off, with a clear message. The rest keep working.
 
@@ -120,7 +120,7 @@ If a name is missing, only the tools that need it are switched off, with a clear
 
 | Level | Meaning |
 |---|---|
-| **Supported** | A full in-game session passed on this exact version and loader |
+| **Supported** | A full in-game session passed on this exact version and loader, with these names |
 | **Unverified** | All names exist in this version, but nobody ran it. It starts, and `mc_status` says "unverified" |
 | **Not available** | Names are missing. `mc_status` lists which tools don't work |
 
@@ -136,7 +136,7 @@ An automatic check compares the names files with **every** release from 1.12, wi
 | 1.20.1 | Forge | Archaeology, Star Technology CE |
 | 1.21.1 | NeoForge | Pig universe mods |
 
-After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
+[Step 9](results/step-9.md) added 1.16.5, 1.17.1, 1.18.2, 1.19, 1.19.2, 1.21.11 and 26.1.2 on Fabric, and Yarn's names on 1.16.5, 1.20.4 and 1.21.11. Older Forge versions (1.16.5, 1.18.2, 1.19.2) are unverified until somebody needs them.
 
 ## Tools
 

@@ -30,6 +30,9 @@ import java.util.Map;
 
 /** Java starts this before the game: -javaagent:&lt;jar&gt;=&lt;session folder&gt;. It must never stop the game from starting. */
 public final class Agent {
+	/** What each set of names calls the game. */
+	private static final String MOJANG_CLIENT = "net.minecraft.client.Minecraft", YARN_CLIENT = "net.minecraft.client.MinecraftClient";
+
 	private Agent() {}
 
 	public static void premain(String folder, Instrumentation java) {
@@ -140,9 +143,10 @@ public final class Agent {
 		while (true) {
 			Thread.sleep(250);
 			if (!isRunning(name)) {
-				if (!isRunning("net.minecraft.client.MinecraftClient")) continue;
-				throw new BridgeError("NOT_ON_THIS_VERSION", "This project uses the names of Yarn, which the bridge doesn't know. It needs Mojang's names: in "
-						+ "Loom, that is officialMojangMappings(). Changing them changes the mod's code, so ask the author first.");
+				boolean yarn = name.equals(YARN_CLIENT);
+				if (!isRunning(yarn ? MOJANG_CLIENT : YARN_CLIENT)) continue;
+				throw new BridgeError("NOT_ON_THIS_VERSION", "This project uses the names of " + (yarn ? "Mojang" : "Yarn") + ", but its profile says otherwise. "
+						+ "The author has to set names = \"" + (yarn ? "mojang" : "yarn") + "\" there.");
 			}
 			for (Class<?> type : java.getAllLoadedClasses()) {
 				if (!type.getName().equals(name)) continue;

@@ -77,5 +77,5 @@ Not changed: `mc_stop` can't cancel a start before the game has an id, that is w
 
 - **On 26.4.1 the game sometimes stops for one to five seconds.** Thread dumps show Minecraft's Vulkan renderer waiting for the graphics card. The same session took 46 s at a quiet moment and up to 148 s at others, also with the bridge from before the review. Nothing failed because of it except a check that counted ticks exactly.
 - On 1.12.2 the "Create New World" screen also lists its hidden text box for the seed, and screens have no titles.
-- Projects with Yarn names, as many Fabric mods have, don't work yet.
+- Projects with Yarn names, as many Fabric mods have, didn't work yet. They do since [step 9](step-9.md).
 - Commands and game rules differ between versions: 26.4.1 has `advance_time` where older ones have `doDaylightCycle`. The bridge passes commands on as they are.

@@ -151,7 +151,7 @@ async def everything(s: Session, old: bool, mods: dict) -> None:
     check('mc_type sends with enter', 'line' in r, r)
 
     r = await call('type', key='escape')
-    check('mc_type opens the pause menu', screen(r) == ('GuiIngameMenu' if old else 'PauseScreen'), r)
+    check('mc_type opens the pause menu', screen(r) in ('GuiIngameMenu', 'PauseScreen', 'GameMenuScreen'), r)
     r = await call('click', text='Options...')
     check('mc_click by text', 'Options' in (screen(r) or ''), r)
     await call('click', target=await s.widget('Controls'))

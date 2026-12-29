@@ -183,7 +183,10 @@ public final class Game {
 				Log.line("the test world isn't opened: " + e.getMessage());
 				return;
 			}
-			names.call(client.getClass(), client, "client.open_world", OUR_WORLD, OUR_WORLD, null);
+			String[] words = worldWords();
+			Object[] given = new Object[words.length];
+			for (int i = 0; i < words.length; i++) given[i] = words[i].equals("name") ? OUR_WORLD : words[i].equals("screen") ? names.follow(client, "client.screen") : null;
+			names.call(client.getClass(), client, "client.open_world", given);
 		});
 	}
 
@@ -195,7 +198,15 @@ public final class Game {
 	}
 
 	void checkOpenWorld() {
-		names.checkCall(client.getClass(), "client.open_world", String.class, String.class, null);
+		String[] words = worldWords();
+		Class<?>[] given = new Class<?>[words.length];
+		for (int i = 0; i < words.length; i++) given[i] = words[i].equals("name") ? String.class : words[i].equals("screen") ? names.check(client.getClass(), "client.screen") : null;
+		names.checkCall(client.getClass(), "client.open_world", given);
+	}
+
+	/** name: the world's folder. screen: the one before, to go back to. null: nothing. */
+	private String[] worldWords() {
+		return names.words("client.open_world_args", "name");
 	}
 
 	/** A question that may delete or change a world. It shows before one is open. Main thread only. */

@@ -76,15 +76,18 @@ class NamesTest {
 	}
 
 	/** The names of 1.20.4 with one of them changed, or removed if the value is null. */
-	static Names changed(String key, String value) {
+	/** The names of 1.20.4 with these pairs of key and value changed. A null removes the key. */
+	static Names changed(String... pairs) {
 		Properties names = new Properties();
 		try (InputStream in = NamesTest.class.getResourceAsStream("/names/1.20.4-mojang.properties")) {
 			names.load(in);
 		} catch (IOException e) {
 			throw new IllegalStateException(e);
 		}
-		if (value == null) names.remove(key);
-		else names.setProperty(key, value);
+		for (int i = 0; i < pairs.length; i += 2) {
+			if (pairs[i + 1] == null) names.remove(pairs[i]);
+			else names.setProperty(pairs[i], pairs[i + 1]);
+		}
 		return new Names("1.20.4", names);
 	}
 
@@ -192,6 +195,12 @@ class NamesTest {
 		BridgeError missing = assertThrows(BridgeError.class, () -> Names.load("1.20.2", "mojang").get("no.such"));
 		assertTrue(missing.getMessage().contains("1.20.2"), missing.getMessage());
 		assertEquals("NOT_ON_THIS_VERSION", code(() -> Names.load("1.12", "mojang")));
+	}
+
+	@Test
+	void yarnHasFilesOfItsOwn() {
+		assertEquals("net.minecraft.client.MinecraftClient", Names.load("1.20.4", "yarn").get("client.class"));
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> Names.load("26.4.1", "yarn"))); // it ends before
 	}
 
 	@Test

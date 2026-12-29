@@ -38,13 +38,11 @@ RUNS_SOMETHING = re.compile(r'-XX:(OnError|OnOutOfMemoryError|Flags|VMOptionsFil
 
 
 def has_quick_play(version: str) -> bool:
-    """Whether the game itself can start with a world. On 1.12 the agent opens it."""
+    """Whether the game itself can start with a world. Before 1.20 the agent opens it."""
     number = re.match(r'(\d+)\.(\d+)', version)
-    found = tuple(map(int, number.groups())) if number else (0, 0)
-    if found < (1, 20) and found != (1, 12):
-        raise BridgeError('NOT_ON_THIS_VERSION', f'Minecraft {version} can\'t start with a world; 1.12, 1.20 and newer can. Start '
-                                                 f'without open_world.')
-    return found >= (1, 20)
+    if not number:
+        raise BridgeError('NOT_ON_THIS_VERSION', f'Minecraft {version} is no release, so it can\'t start with a world. Start without open_world.')
+    return tuple(map(int, number.groups())) >= (1, 20)
 
 
 def check_jvm_args(profile: Profile, args: Sequence[str]) -> None:

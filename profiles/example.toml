@@ -5,7 +5,7 @@ gradle = ["gradlew.bat", "--console=plain"]
 task = ":runClient"                      # full task path; a module's task looks like ":fabric:runClient"
 mc_version = "1.20.4"
 loader = "fabric"
-names = "mojang"                         # the names your project uses: mojang, or mcp for Forge 1.12.2
+names = "mojang"                         # the names your project uses: mojang, yarn, or mcp for Forge 1.12.2
 gradle_java = "C:/Program Files/Java/jdk-21"  # runs Gradle; the build picks the game's Java itself
 run_dir = "run"                          # the dev client's game folder, inside the project
 

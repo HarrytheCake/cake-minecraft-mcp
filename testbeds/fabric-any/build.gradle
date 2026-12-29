@@ -1,0 +1,33 @@
+// The smallest Fabric project, for any Minecraft from 1.16. It has no code: the bridge is what's being tested.
+//   gradlew :runClient -Pmc=1.18.2                              Mojang's names
+//   gradlew :runClient -Pmc=1.18.2 -Pyarn=1.18.2+build.4        Yarn's names
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version '1.20.2' apply false
+	id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
+}
+
+def mc = findProperty('mc') ?: '1.20.4'
+def yarn = findProperty('yarn')
+def number = mc.tokenize('.')*.toInteger()
+def obfuscated = number[0] == 1 // 26.1 and newer ship with their names, so nothing is remapped
+def java = !obfuscated ? 25 : number[1] <= 16 ? 8 : number[1] < 20 || mc in ['1.20', '1.20.1', '1.20.2', '1.20.3', '1.20.4'] ? 17 : 21
+
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+layout.buildDirectory = file("build/$mc")
+
+dependencies {
+	minecraft "com.mojang:minecraft:$mc"
+	if (obfuscated) {
+		mappings yarn ? "net.fabricmc:yarn:$yarn:v2" : loom.officialMojangMappings()
+		modImplementation 'net.fabricmc:fabric-loader:0.18.6'
+	} else {
+		implementation 'net.fabricmc:fabric-loader:0.20.1'
+	}
+}
+
+extensions.java.toolchain { languageVersion = JavaLanguageVersion.of(java) }
+
+loom.runs.client {
+	runDir "run/$mc${yarn ? '-yarn' : ''}"
+	vmArg '-Xmx2G'
+}

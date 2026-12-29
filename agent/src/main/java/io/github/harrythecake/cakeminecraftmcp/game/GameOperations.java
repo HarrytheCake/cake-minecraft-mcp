@@ -27,7 +27,7 @@ public final class GameOperations {
 
 	public void addTo(Map<String, Operation> operations) {
 		add(operations, "screen", screens::check, args -> screens.read());
-		add(operations, "command", () -> game.names().checkCall(connection(), "connection.command", String.class), this::command);
+		add(operations, "command", () -> game.names().checkCall(connection(), "connection.command", withLine(new Class<?>[commandWords()], String.class)), this::command);
 		game.needs("open_screen", opener::check);
 		game.needs("close_screen", opener::checkClose); // the way out of a screen that is refused, also where nothing can be opened
 		operations.put("open_screen", args -> {
@@ -74,10 +74,20 @@ public final class GameOperations {
 			if (connection == null || game.names().follow(game.client(), "client.level") == null) {
 				throw new BridgeError("NOT_IN_WORLD", "Commands need a world. Open one first.");
 			}
-			return game.names().call(connection(), connection, "connection.command", line);
+			return game.names().call(connection(), connection, "connection.command", withLine(new Object[commandWords()], line));
 		});
 		screens.changed();
 		return Collections.emptyMap();
+	}
+
+	/** How many arguments a command goes with: the line, then only nulls. */
+	private int commandWords() {
+		return game.names().words("connection.command_args", "line").length;
+	}
+
+	private static <T> T[] withLine(T[] arguments, T line) {
+		arguments[0] = line;
+		return arguments;
 	}
 
 	private Mods mods() {

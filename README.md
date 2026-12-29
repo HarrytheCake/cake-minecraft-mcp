@@ -11,14 +11,18 @@ Every tool passed a full session in the real game on these:
 | Minecraft | Loader | Java | Input library |
 |---|---|---|---|
 | 1.12.2 | Forge | 8 | LWJGL 2 |
+| 1.16.5 | Fabric | 8 | GLFW |
+| 1.17.1, 1.18.2, 1.19, 1.19.2 | Fabric | 17 | GLFW |
 | 1.20.1 | Forge | 17 | GLFW |
 | 1.20.4 | Fabric | 17 or newer | GLFW |
 | 1.21.1 | NeoForge | 21 | GLFW |
+| 1.21.11 | Fabric | 21 | GLFW |
+| 26.1.2 | Fabric | 25 | GLFW |
 | 26.4.1 | Fabric | 25 | SDL, Vulkan |
 
-**Releases close to these** should work too, on any of the three loaders, but `mc_status` calls them "unverified": 1.12 to 1.12.2, 1.19.3 to 1.21.5, and 26.2 to 26.4.1. `open_world` needs 1.12 or 1.20 and newer. Other releases aren't supported yet; see the [names check](docs/results/step-6.md#names-check). The same jar runs on all of them.
+**Every other release from 1.16 on, and 1.12 to 1.12.2,** should work too, on any of the three loaders, but `mc_status` calls them "unverified": all names exist there, and nobody has run it. 1.13 to 1.15.2 don't work yet. The same jar runs on all of them.
 
-Your project must use Mojang's names, or MCP names on 1.12. Yarn is planned.
+**Names.** Your project may use Mojang's names, Yarn's (Fabric, 1.16 to 1.21.11), or MCP names on 1.12. Say which with `names` in the profile. The full session with Yarn's ran on 1.16.5, 1.20.4 and 1.21.11. [Results](docs/results/step-9.md)
 
 ## How it works
 
@@ -58,7 +62,7 @@ Other MCP clients need the same command, `uv run --project <clone>/server python
 | `mc_read_chat` | The chat lines since the last look |
 | `mc_wait_log` | Waits for a text or regular expression in the game's log |
 
-**Test world.** Set `world` in the profile to a world folder, and `mc_start` can open a copy of it with commands allowed (Minecraft 1.12, 1.20 and newer). Your own world is never changed. Each start replaces the copy.
+**Test world.** Set `world` in the profile to a world folder, and `mc_start` can open a copy of it with commands allowed. Use a world last saved in the same Minecraft version: for a much older one the game may ask about a backup, and the bridge leaves that question to you. Your own world is never changed. Each start replaces the copy.
 
 **The game stays out of your way.** New windows open behind yours and don't take the focus. Set `quiet_start = false` in the profile to see them at once. With `ignore_input = true` the game also ignores your real mouse and keyboard.
 

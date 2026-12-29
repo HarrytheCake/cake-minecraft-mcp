@@ -171,6 +171,31 @@ class ScreensTest {
 		}
 	}
 
+	/** Until 1.17 only the registry knows an item's name. */
+	@Test
+	void theRegistryCanNameAnItem() throws Exception {
+		Names names = NamesTest.changed("slot.item", "getItem().getItem()", "registry.class", "net.minecraft.core.Registry", "registry.items", "ITEM", "registry.key", "getKey");
+		Screens screens = new Screens(new Game(names, client), 0);
+		screens.check();
+		InventoryScreen inventory = new InventoryScreen(null);
+		inventory.menu().slots.add(new Slot(8, 18, new ItemStack(new Item("minecraft:dirt"), 3, "Dirt")));
+		inventory.menu().slots.add(new Slot(26, 18, new ItemStack(new Item(null), 1, "Nameless")));
+		show(inventory);
+		List<?> slots = (List<?>) screens.read().get("slots");
+		int last = slots.size() - 1;
+		assertEquals("minecraft:dirt", ((Map<?, ?>) slots.get(last - 1)).get("item"));
+		assertFalse(((Map<?, ?>) slots.get(last)).containsKey("item"));
+		assertEquals("NOT_ON_THIS_VERSION", code(() -> new Screens(new Game(NamesTest.changed("registry.class", "net.minecraft.core.Registry", "registry.items", "ITEM",
+				"registry.key", "gone"), client)).check()));
+	}
+
+	/** 1.16.5: rows are there, but don't say what is on them. */
+	@Test
+	void aRowMayHaveNoText() throws Exception {
+		Screens screens = new Screens(new Game(NamesTest.changed("row.text", null), client), 0);
+		screens.check();
+	}
+
 	@Test
 	void listsWidgetsWithTextAndPosition() throws Exception {
 		screen.add(new Button(10, 20, 100, 20, "Options...", () -> {}));

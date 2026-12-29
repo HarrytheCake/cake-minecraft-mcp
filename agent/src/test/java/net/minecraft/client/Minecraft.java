@@ -218,6 +218,26 @@ public class Minecraft implements Executor {
 		return new RenderTarget("main");
 	}
 
+	/** The worlds opened with a call, and how. */
+	public final java.util.List<String> opened = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+	/** 1.16.5 */
+	public void loadLevel(String name) {
+		opened.add(name);
+	}
+
+	/** 1.19.2 */
+	public class WorldOpenFlows {
+		public void loadLevel(Screen last, String name) {
+			opened.add(name + " after " + last.getClass().getSimpleName());
+		}
+	}
+
+	/** 1.19.2 */
+	public WorldOpenFlows createWorldOpenFlows() {
+		return new WorldOpenFlows();
+	}
+
 	/** 1.12.2 */
 	public RenderTarget getFramebuffer() {
 		return new RenderTarget("old");

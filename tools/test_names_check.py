@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import names_check as nc
+import yarn_names as yn
 
 NAMES = Path(__file__).parent.parent / 'agent/src/main/resources/names'
 
@@ -192,6 +193,18 @@ def test_which_releases():
     assert [v['id'] for v in nc.releases(versions)] == ['1.12', '1.12.1', '1.14.3', '1.14.4', '1.21.11', '26.4.1']
 
 
+def test_the_names_file_can_say_what_a_call_takes():
+    game = {'net.Client': nc.Class('java.lang.Object', (), {'player': 'net.Player', 'screen': 'net.Screen'}, [('load', ('net.Screen', 'java.lang.String'), 'void')]),
+            'net.Player': nc.Class('java.lang.Object', (), {}, [('signed', ('java.lang.String', 'net.Text'), 'void')]),
+            'net.Screen': nc.Class('java.lang.Object', (), {}, []), 'net.Text': nc.Class('java.lang.Object', (), {}, [])}
+    names = {'client.class': 'net.Client', 'client.connection': 'player', 'client.screen': 'screen', 'client.open_world': 'load', 'client.open_world_args': 'screen,name',
+             'connection.command': 'signed', 'connection.command_args': 'line,null'}
+    assert nc.check(names, game) == {}
+    assert nc.check(names | {'client.open_world_args': 'name'}, game) == {'client.open_world': 'net.Client has no load(java.lang.String)'}
+    del names['connection.command_args']
+    assert nc.check(names, game) == {'connection.command': 'net.Player has no signed(java.lang.String)'}
+
+
 def test_what_only_1_12_needs():
     client, size, entity, item, place = 'net.minecraft.client.Minecraft', 'net.game.Size', 'net.game.Entity', 'net.minecraft.item.Item', 'net.minecraft.util.ResourceLocation'
     game = {client: nc.Class('java.lang.Object', (), {}, []),
@@ -204,3 +217,58 @@ def test_what_only_1_12_needs():
              'player.class': entity, 'player.set_yaw': 'yaw', 'player.set_pitch': 'pitch',  # a field to set, the second of another type
              'slot.class': 'net.game.Slot', 'slot.item': 'item.getRegistryName().toString()'}  # a method that Forge adds
     assert nc.check(names, game) == {'client.gui_height': 'net.game.Size has no height()', 'player.set_pitch': 'net.game.Entity has no pitch(float)'}
+
+
+def test_yarns_names_reach_the_classes_below():
+    """`a.a(Lb;)La;` gets its name in a; the same method in b, below it, has no line of its own."""
+    game = jar(('a', 'java/lang/Object', (), (('a', 'I'),), (('a', '(Lb;)La;'),)), ('b', 'a', (), (), (('a', '(Lb;)La;'), ('x', '()V'))))
+    tiny = 'tiny\t2\t0\tofficial\tintermediary\tnamed\nc\ta\tnet/class_1\tnet/game/Thing\n\tf\tI\ta\tfield_1\tamount\n\tm\t(Lb;)La;\ta\tmethod_1\tlookUp\n\t\tp\t1\t\t\tkey\nc\tb\tnet/class_2\tnet/game/Small\n'
+    found = nc.from_jar(game, *nc.yarn_names(game, tiny))
+    assert found == {'net.game.Thing': nc.Class('java.lang.Object', (), {'amount': 'int'}, [('lookUp', ('net.game.Small',), 'net.game.Thing')]),
+                     'net.game.Small': nc.Class('net.game.Thing', (), {}, [('lookUp', ('net.game.Small',), 'net.game.Thing'), ('x', (), 'void')])}
+
+
+MAPPINGS = '''net.game.A -> a:
+    int count -> a
+    net.game.B$In child -> b
+    net.game.A find(net.game.B$In) -> a
+    void run() -> a
+net.game.B$In -> b:
+    long time -> a
+net.game.C -> c:
+    int size() -> a
+'''
+YARN = {'a': 'net/yarn/Thing', 'b': 'net/yarn/Small', 'c': 'net/yarn/Sized'}
+YARN_MEMBERS = {('a', 'a'): 'amount', ('a', 'b'): 'inner', ('b', 'a'): 'moment', ('a', 'a', '(Lb;)La;'): 'lookUp', ('a', 'a', '()V'): 'go', ('c', 'a', '()I'): 'length'}
+
+
+def translator(names):
+    return yn.Translator(names, yn.Both(PLAIN, *yn.obfuscated(MAPPINGS), YARN, YARN_MEMBERS))
+
+
+def test_a_file_with_yarns_names():
+    names = {'client.class': 'net.game.A', 'client.level': 'child.count', 'client.tick': 'child.time', 'client.gui_width': 'child.size()', 'client.world_screens': 'net.game.C,net.game.A',
+             'connection.command_prefix': '/', 'client.connection': 'child', 'level.class': 'net.game.B$In', 'pos.class': 'net.game.B$In', 'level.block': 'find'}
+    t = translator(names)
+    yarn = {key: t.value(key) for key in names}
+    assert yarn == {'client.class': 'net.yarn.Thing', 'client.level': 'inner.amount', 'client.tick': 'inner.moment', 'client.gui_width': 'inner.length()',
+                    'client.world_screens': '\\\n\tnet.yarn.Sized,\\\n\tnet.yarn.Thing', 'connection.command_prefix': '/', 'client.connection': 'inner', 'level.class': 'net.yarn.Small',
+                    'pos.class': 'net.yarn.Small', 'level.block': 'lookUp'}
+
+
+def test_a_name_that_yarn_lacks_is_an_error():
+    t = translator({'client.class': 'net.game.A', 'client.level': 'count'})
+    del t.both.yarn_members['a', 'a']
+    try:
+        with pytest.raises(nc.Missing, match='Yarn has no name'):
+            t.value('client.level')
+    finally:
+        t.both.yarn_members['a', 'a'] = 'amount'
+
+
+def test_screens_to_refuse_are_known_by_their_yarn_names():
+    assert nc.unguarded({'client.join_screens': 'a.One'}, {}, ['a.One', 'a.Two']) == ['a.Two']
+
+
+def test_which_releases_have_yarn():
+    assert [v for v in ('1.15.2', '1.16', '1.20.4', '1.21.11', '26.1') if nc.has_yarn(v)] == ['1.16', '1.20.4', '1.21.11']

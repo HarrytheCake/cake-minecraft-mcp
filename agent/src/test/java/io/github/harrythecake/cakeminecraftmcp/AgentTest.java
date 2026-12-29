@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.Json;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -43,9 +44,19 @@ class AgentTest {
 	}
 
 	@AfterEach
-	void end() throws InterruptedException {
+	void end() throws Exception {
 		process.destroyForcibly();
-		assertTrue(process.waitFor(10, TimeUnit.SECONDS)); // or its out.txt is still open when the folder is deleted
+		assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+		// Windows can keep out.txt open for a moment after that, and then JUnit can't delete the folder
+		for (int i = 0; ; i++) {
+			try {
+				Files.deleteIfExists(dir.resolve("out.txt"));
+				return;
+			} catch (IOException e) {
+				if (i == 50) throw e;
+				Thread.sleep(100);
+			}
+		}
 	}
 
 	List<String> output() throws Exception {
@@ -162,14 +173,23 @@ class AgentTest {
 
 	@Test
 	void aGameWithOtherNamesIsReportedAtOnce() throws Exception {
+		otherNames("mojang", "net.minecraft.client.MinecraftClient", "names = \"yarn\"");
+	}
+
+	@Test
+	void soIsAGameWithMojangsNamesInAProfileForYarn() throws Exception {
+		otherNames("yarn", "net.minecraft.client.FakeMain", "names = \"mojang\"");
+	}
+
+	private void otherNames(String names, String game, String advice) throws Exception {
 		Files.write(dir.resolve("session.json"), ("{\"protocol\":1,\"game_id\":\"a-1\",\"token\":\"" + TOKEN
-				+ "\",\"mc_version\":\"1.20.4\",\"names\":\"mojang\"}").getBytes(StandardCharsets.UTF_8));
-		start("net.minecraft.client.MinecraftClient", dir);
+				+ "\",\"mc_version\":\"1.20.4\",\"names\":\"" + names + "\"}").getBytes(StandardCharsets.UTF_8));
+		start(game, dir);
 		Path file = dir.resolve("error.json");
 		for (int i = 0; i < 100 && !Files.exists(file); i++) Thread.sleep(100);
 		Map<?, ?> error = (Map<?, ?>) Json.parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
 		assertEquals("NOT_ON_THIS_VERSION", error.get("code"));
-		assertTrue(error.get("message").toString().contains("officialMojangMappings()"), error.toString());
+		assertTrue(error.get("message").toString().contains(advice), error.toString());
 	}
 
 	@Test

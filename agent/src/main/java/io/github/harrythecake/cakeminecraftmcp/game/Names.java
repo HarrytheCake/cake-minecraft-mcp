@@ -42,8 +42,8 @@ public final class Names {
 	public static Names load(String mcVersion, String set) {
 		Properties names = null;
 		if ((mcVersion + set).matches("[0-9A-Za-z._-]+")) {
-			String of = read("/releases.properties").getProperty(mcVersion, mcVersion).trim();
-			names = read("/names/" + of + "-" + set + ".properties");
+			names = read("/names/" + mcVersion + "-" + set + ".properties");
+			if (names == null) names = read("/names/" + read("/releases.properties").getProperty(mcVersion, mcVersion).trim() + "-" + set + ".properties");
 		}
 		if (names == null) {
 			throw new BridgeError(MISSING, "There is no names file for Minecraft " + mcVersion + " with " + set + " names.");
@@ -174,6 +174,11 @@ public final class Names {
 		} catch (IllegalAccessException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/** The words under the key, which name what a call takes on this version, or the usual ones. */
+	public String[] words(String key, String usual) {
+		return (has(key) ? get(key) : usual).split(",");
 	}
 
 	/** The part before the last dot, or null. */
