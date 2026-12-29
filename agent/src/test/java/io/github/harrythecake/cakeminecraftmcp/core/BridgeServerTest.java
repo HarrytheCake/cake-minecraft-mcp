@@ -154,8 +154,17 @@ class BridgeServerTest {
 	void refusesBadBodies() throws IOException {
 		assertEquals(400, status(post("echo", AUTH, "[1]")));
 		assertEquals(400, status(post("echo", AUTH, "{oops")));
-		String big = "{\"a\":\"" + String.join("", Collections.nCopies(70_000, "x")) + "\"}";
-		assertEquals(413, status(post("echo", AUTH, big)));
+		assertEquals(413, status(post("echo", AUTH, large(3_000_000))));
+	}
+
+	/** mc_play with 500 steps of five clicks each. */
+	@Test
+	void takesALongListOfSteps() throws IOException {
+		assertEquals(200, status(post("echo", AUTH, large(200_000))));
+	}
+
+	static String large(int size) {
+		return "{\"a\":\"" + String.join("", Collections.nCopies(size, "x")) + "\"}";
 	}
 
 	@Test

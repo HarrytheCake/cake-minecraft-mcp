@@ -138,6 +138,23 @@ def test_playing_many_steps(setup):
     setup.run(work)
 
 
+def test_a_cancelled_play_ends_in_the_game_too(setup):
+    """Otherwise it goes on pressing keys for up to two minutes, and the next action waits for that."""
+    setup.world()
+
+    async def work(client):
+        await start(client)
+        with anyio.move_on_after(0.5):
+            await client.call_tool('mc_play', {'steps': [{'at': 30, 'look': [0, 0]}], 'start_time': time.time()})
+        begin = time.monotonic()
+        assert (await ok(client, 'mc_command', command='say next', ticks=0))['chat'] == ['[Dev] next']
+        assert time.monotonic() - begin < 5 and (setup.session('world-1') / 'play_ended').exists()
+        (setup.session('world-1') / 'play_ended').unlink()
+        await ok(client, 'mc_play', steps=[{'look': [0, 0]}])
+        assert not (setup.session('world-1') / 'play_ended').exists()  # only when it's cancelled
+    setup.run(work)
+
+
 def test_calling_a_mod(setup):
     setup.world(more="allowed_calls = ['com.example.mod']")
     setup.profile('closed')

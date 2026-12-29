@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DirectJoinServerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -25,7 +26,7 @@ import org.junit.jupiter.api.Test;
 
 class PlayTest {
 	/** Reads a click at the next question, like SDL and LWJGL 2, or at once, like GLFW. */
-	static final class FakeMouse implements Play.Input {
+	final class FakeMouse implements Play.Input {
 		final List<String> clicks = new ArrayList<>();
 		final List<Double> moments = new ArrayList<>();
 		boolean late;
@@ -33,6 +34,8 @@ class PlayTest {
 		int waiting;
 		int held;
 		int cancelled;
+		/** What a click does, later as in the game, because that is running a task already. */
+		Runnable effect;
 
 		@Override
 		public boolean pending() {
@@ -47,6 +50,7 @@ class PlayTest {
 			moments.add(System.currentTimeMillis() / 1000.0);
 			held = modifiers;
 			if (late || never) waiting = 2;
+			if (effect != null) client.execute(effect);
 		}
 
 		@Override
@@ -161,6 +165,50 @@ class PlayTest {
 		nothingIsLeft();
 	}
 
+	/** The first click opens the way onto a server. Nothing else of the same entry may land there. */
+	@Test
+	void looksAtTheScreenAgainBeforeEachClick() {
+		game.onMainThread(() -> {
+			client.setScreen(new InventoryScreen(client.player));
+			return null;
+		});
+		mouse.effect = () -> client.setScreen(new DirectJoinServerScreen());
+		String steps = "[{\"clicks\":[{\"x\":1,\"y\":1},{\"x\":2,\"y\":2}],\"text\":\"example.com\",\"enter\":true}]";
+		BridgeError e = assertThrows(BridgeError.class, () -> play(steps));
+		assertEquals("MULTIPLAYER_REFUSED", e.code());
+		assertEquals(Collections.singletonList("1 1 0 0"), mouse.clicks);
+	}
+
+	/** One entry a tick: many of them need more than the time that is kept for a slow game. */
+	@Test
+	void manyEntriesGetTheTimeTheyNeed() throws Exception {
+		String many = String.join(",", Collections.nCopies(300, "{\"look\":[0,0]}"));
+		long begin = System.nanoTime();
+		Map<?, ?> result = play("[" + many + "]");
+		assertTrue(System.nanoTime() - begin > 1_600_000_000L, "too fast to show anything");
+		assertEquals(300, result.get("played"), result.toString());
+	}
+
+	@Test
+	void endsAtOnceWhenNobodyWaitsForItAnyMore() throws Exception {
+		Thread other = new Thread(() -> {
+			try {
+				Thread.sleep(300);
+				operations.get("end_play").run(Collections.emptyMap());
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		other.start();
+		long begin = System.nanoTime();
+		Map<?, ?> result = play(System.currentTimeMillis() / 1000.0, "[{\"look\":[0,0]},{\"at\":5,\"keys\":[\"key.use\"]}]");
+		assertTrue(System.nanoTime() - begin < 1_500_000_000L, result.toString());
+		assertEquals(1, result.get("played"));
+		assertTrue(result.get("why").toString().contains("1 of 2"), result.toString());
+		assertEquals(1, play("[{\"look\":[0,0]}]").get("played")); // the next one plays again
+		nothingIsLeft();
+	}
+
 	Map<?, ?> play(double start, String steps) throws Exception {
 		Map<String, Object> args = new HashMap<>();
 		args.put("start_time", start);
@@ -205,6 +253,7 @@ class PlayTest {
 			assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> play(now, wrong), wrong).code(), wrong);
 		}
 		assertTrue(assertThrows(BridgeError.class, () -> play("[{\"at\":1,\"look\":[0,0]}]")).getMessage().contains("start_time"));
+		assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> play(-1e12, "[{\"at\":1,\"look\":[0,0]}]")).code());
 		assertTrue(assertThrows(BridgeError.class, () -> play(now + 3600, "[{\"at\":1,\"look\":[0,0]}]")).getMessage().contains("90"));
 	}
 

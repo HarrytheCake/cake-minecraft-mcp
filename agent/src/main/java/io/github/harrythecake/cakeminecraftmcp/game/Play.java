@@ -35,7 +35,9 @@ public final class Play {
 	private static final int MOST_AT_ONCE = 20;
 	private static final int MOST_TYPED = 100;
 	private static final int SHIFT = 1;
+	/** Besides the time that its steps need at 20 ticks a second. */
 	private static final long LIMIT_MS = 20_000;
+	private static final long TICK_MS = 50;
 	private static final int LONGEST_AHEAD_S = 90;
 	/** So long for one entry if the world's time stands still, as in a paused game. */
 	private static final long NO_TICK_MS = 100;
@@ -49,6 +51,7 @@ public final class Play {
 	private final Sight sight;
 	private final Input input;
 	private final long limitMs;
+	private volatile boolean ended;
 
 	public Play(Game game, Screens screens, Input input) {
 		this(game, screens, input, LIMIT_MS);
@@ -74,6 +77,11 @@ public final class Play {
 		operations.put("play", args -> {
 			game.require("play");
 			return play(args);
+		});
+		// the caller repeats it until play has answered, so one that comes before its play does no harm
+		operations.put("end_play", args -> {
+			ended = true;
+			return new LinkedHashMap<>();
 		});
 	}
 
@@ -184,7 +192,7 @@ public final class Play {
 				hasMoments = true;
 			}
 			all = steps.size();
-			if (hasMoments && startTime == null) throw Args.bad("Steps with at need start_time, in seconds since 1970.");
+			if (hasMoments && (startTime == null || !(startTime >= 0))) throw Args.bad("Steps with at need start_time, in seconds since 1970.");
 			if (!hasMoments) {
 				start = 0;
 				return;
@@ -206,7 +214,8 @@ public final class Play {
 		}
 
 		long limitMs() {
-			return limitMs + (hasMoments ? Math.max(0, -since(lastAt) / 1_000_000) : 0);
+			long ticks = steps.stream().filter(step -> step.at == null).count();
+			return limitMs + ticks * TICK_MS + (hasMoments ? Math.max(0, -since(lastAt) / 1_000_000) : 0);
 		}
 
 		/** True once the game has read everything but the last keys. */
@@ -237,7 +246,8 @@ public final class Play {
 				begin(steps.remove());
 				if (!keysRead()) return false; // one of them may open the screen for the rest
 			}
-			while (!inputs.isEmpty() && !held && !input.pending()) attempt(inputs.remove());
+			// Only one: it may open the server list or the author's worlds, and that is checked before each turn, not within it
+			if (!inputs.isEmpty()) attempt(inputs.remove());
 			return false;
 		}
 
@@ -303,6 +313,7 @@ public final class Play {
 		if (!(given instanceof List) || ((List<?>) given).isEmpty() || ((List<?>) given).size() > MOST_STEPS) {
 			throw Args.bad("steps must be a list of 1 to " + MOST_STEPS + ".");
 		}
+		ended = false;
 		Run run = new Run((List<?>) given, args.get("start_time") == null ? null : Args.number(args, "start_time", null));
 		long limitMs = run.limitMs();
 		long begin = System.nanoTime();
@@ -330,7 +341,7 @@ public final class Play {
 		if (run.hasMoments) result.put("latest_ms", run.latestMs);
 		result.put("failed", run.failed);
 		if (run.firstProblem != null) result.put("first_problem", run.firstProblem);
-		if (!finished) result.put("why", "Only " + run.played + " of " + run.all + " steps were played within " + limitMs / 1000.0 + " s.");
+		if (!finished) result.put("why", "Only " + run.played + " of " + run.all + " steps were played" + (ended ? " before it was ended." : " within " + limitMs / 1000.0 + " s."));
 		result.put("after", game.onMainThread(game::statusNow));
 		return result;
 	}
@@ -341,7 +352,7 @@ public final class Play {
 
 	private boolean await(Question question, long limitMs) throws InterruptedException {
 		long end = System.nanoTime() + limitMs * 1_000_000;
-		while (System.nanoTime() < end) {
+		while (System.nanoTime() < end && !ended) {
 			if (game.change(question::ask)) return true;
 			Thread.sleep(5);
 		}

@@ -196,13 +196,30 @@ def use(game: GameHandle, key: str, block: list[int] | None, side: str | None, s
         raise BridgeError(e.code, f'The key was pressed. After that: {e.message}', **e.details) from None
 
 
-def play(game: GameHandle, steps: list[dict], start_time: float | None = None) -> dict:
+def play(game: GameHandle, steps: list[dict], start_time: float | None, cancel: threading.Event) -> dict:
     def click(one: dict) -> dict:
         place = {name: one[name] for name in ('target', 'x', 'y') if one.get(name) is not None}
         return place | {'button': BUTTONS[one['button']], 'shift': one['shift']}
 
     given = [{name: [click(one) for one in value] if name == 'clicks' else value for name, value in step.items() if value or name == 'at' and value is not None} for step in steps]
-    return _act(game, 'play', {'steps': given} | ({} if start_time is None else {'start_time': start_time}))
+    played = threading.Event()
+
+    def end_early() -> None:
+        while not played.wait(POLL_S):
+            if cancel.is_set():
+                try:
+                    game.call('end_play')  # again and again: the first one may come before the game has begun
+                except BridgeError:
+                    pass  # then there is nothing left to end, or it ends at its own limit
+                played.wait(5 * POLL_S)
+
+    watch = threading.Thread(target=end_early, daemon=True)
+    watch.start()
+    try:
+        return _act(game, 'play', {'steps': given} | ({} if start_time is None else {'start_time': start_time}))
+    finally:
+        played.set()
+        watch.join()  # so it can't end the next one
 
 
 def call(game: GameHandle, method: str | None, field: str | None, class_name: str | None, args: list, static_field: str | None,

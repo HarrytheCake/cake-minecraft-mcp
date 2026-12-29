@@ -122,6 +122,7 @@ class World:
         self.stands_at = None  # the tick at which the time stands still
         self.multiplayer = {'multiplayer': True, 'multiplayer_unknown': None}.get(mode, False)
         self.frozen = False
+        self.play_ended = threading.Event()
         self.snapshot = 0
         self.shown = {}  # snapshot -> (screen, its widgets and slots)
         args = sys.argv if agent else json.loads(os.environ.get('CAKE_MINECRAFT_MCP_RUN', '{}')).get('args', [])
@@ -238,7 +239,16 @@ class World:
     def play(self, args):
         with (folder / 'clicks').open('a') as f:
             f.write(json.dumps(args) + '\n')
+        self.play_ended.clear()
+        last = args.get('start_time', 0) + args['steps'][-1].get('at', 0) - time.time()
+        if 0 < last <= 90:
+            self.play_ended.wait(last)
         return {'played': len(args['steps']), 'keys': 0, 'clicks': 0, 'seconds': 0.1, 'failed': {}, 'after': self.status()}
+
+    def end_play(self):
+        self.play_ended.set()
+        (folder / 'play_ended').touch()
+        return {}
 
     def open_screen(self, args):
         before = self.status()
@@ -378,7 +388,7 @@ def operate(op: str, args: dict) -> dict:
     return {'status': odd_status, 'stop': stop, 'mods': mods, 'open_world': open_world, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
             'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'type': lambda: world.type(args),
             'scroll': lambda: world.scroll(args), 'command': lambda: world.command(args),
-            'use': lambda: world.use(args), 'play': lambda: world.play(args), 'call': lambda: world.call(args),
+            'use': lambda: world.use(args), 'play': lambda: world.play(args), 'end_play': world.end_play, 'call': lambda: world.call(args),
             'open_screen': lambda: world.open_screen(args)}[op]()
 
 

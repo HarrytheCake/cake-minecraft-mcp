@@ -22,7 +22,8 @@ public final class BridgeServer {
 		Object run(Map<String, Object> args) throws Exception;
 	}
 
-	private static final int MAX_BODY = 64 * 1024;
+	/** The longest list of steps for play needs more than 1 MiB. */
+	private static final int MAX_BODY = 2 * 1024 * 1024;
 	private static final String PREFIX = "/v1/";
 
 	/** Written in advance, because later there may be no memory left for it. */
@@ -97,7 +98,7 @@ public final class BridgeServer {
 		}
 		String body = body(http);
 		if (body == null) {
-			refuse(http, 413, "The request is larger than 64 KiB.");
+			refuse(http, 413, "The request is larger than 2 MiB.");
 			return;
 		}
 		Object args;
@@ -151,15 +152,15 @@ public final class BridgeServer {
 		return reply;
 	}
 
-	/** Returns null if the body is too large. */
+	/** Returns null if the body is too large. Reads it to its end even then: otherwise the caller may lose the answer. */
 	private static String body(HttpExchange http) throws IOException {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		InputStream in = http.getRequestBody();
 		byte[] buffer = new byte[8192];
 		for (int n; (n = in.read(buffer)) > 0; ) {
-			out.write(buffer, 0, n);
-			if (out.size() > MAX_BODY) return null;
+			if (out.size() <= MAX_BODY) out.write(buffer, 0, n);
 		}
+		if (out.size() > MAX_BODY) return null;
 		return new String(out.toByteArray(), StandardCharsets.UTF_8);
 	}
 
