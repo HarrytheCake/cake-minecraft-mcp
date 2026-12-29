@@ -72,10 +72,14 @@ public final class Screens {
 	/** Throws if this version lacks a name that is needed here. */
 	public void check() {
 		game.names().check(game.client().getClass(), "client.screen");
-		game.names().check(game.client().getClass(), "client.gui_width");
-		game.names().check(game.client().getClass(), "client.gui_height");
-		game.names().check(game.type("screen.class"), "screen.title");
+		game.checkGuiSize();
+		if (hasTitles()) game.names().check(game.type("screen.class"), "screen.title");
 		ScreenReader.check(game);
+	}
+
+	/** 1.12.2 has none. */
+	private boolean hasTitles() {
+		return game.names().has("screen.title") || !ScreenReader.usesFields(game.names());
 	}
 
 	/** The bridge did something that can change the screen. */
@@ -97,7 +101,7 @@ public final class Screens {
 			Map<String, Object> result = new LinkedHashMap<>();
 			result.put("screen", screen == null ? null : Game.simpleName(screen.getClass()));
 			result.put("class", screen == null ? null : screen.getClass().getName());
-			result.put("title", screen == null ? null : ScreenReader.text(game.names(), game.type("screen.class"), screen, "screen.title"));
+			result.put("title", screen == null || !hasTitles() ? null : ScreenReader.text(game.names(), game.type("screen.class"), screen, "screen.title"));
 			result.put("width", size[0]);
 			result.put("height", size[1]);
 			List<Object> widgets = new ArrayList<>();
@@ -134,13 +138,15 @@ public final class Screens {
 	/** Throws if this version lacks a name {@link #focused} needs. */
 	public void checkFocus() {
 		game.names().check(game.client().getClass(), "client.screen");
-		game.names().check(game.type("container.class"), "container.focused");
+		if (ScreenReader.usesFields(game.names())) game.names().check(game.type("textbox.class"), "textbox.focused");
+		else game.names().check(game.type("container.class"), "container.focused");
 		game.names().check(game.type("widget.class"), "widget.text");
 		game.names().check(game.type("textbox.class"), "textbox.value");
 	}
 
 	/** What gets the keyboard, or null if nothing has the focus. Main thread only. */
 	public Map<String, Object> focused() {
+		if (ScreenReader.usesFields(game.names())) return ScreenReader.focusedBox(game, game.screen());
 		Class<?> container = game.type("container.class");
 		Object thing = null;
 		Object next = game.screen();

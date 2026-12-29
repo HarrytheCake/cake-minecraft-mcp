@@ -29,9 +29,15 @@ final class Sight {
 		names.check(client, "client.hit");
 		names.checkCall(client, "client.pick", float.class);
 		Class<?> player = game.type("player.class");
-		for (String key : new String[] {"player.x", "player.eye_y", "player.z", "player.yaw", "player.pitch", "entity.type", "entity.name"}) names.check(player, key);
-		names.checkCall(player, "player.set_yaw", float.class);
-		names.checkCall(player, "player.set_pitch", float.class);
+		for (String key : new String[] {"player.x", "player.z", "player.yaw", "player.pitch", "entity.type", "entity.name"}) names.check(player, key);
+		if (names.has("player.eye_y")) {
+			names.check(player, "player.eye_y");
+		} else {
+			names.check(player, "player.y");
+			names.check(player, "player.eye_height");
+		}
+		names.checkPut(player, "player.set_yaw", float.class);
+		names.checkPut(player, "player.set_pitch", float.class);
 		names.check(game.type("hit.class"), "hit.type");
 		names.check(game.type("hit.block_class"), "hit.block");
 		names.check(game.type("hit.block_class"), "hit.side");
@@ -51,7 +57,7 @@ final class Sight {
 		Map<String, Object> middle = null;
 		for (double[] part : parts(side)) {
 			double x = block[0] + part[0] - number(type, player, "player.x");
-			double y = block[1] + part[1] - number(type, player, "player.eye_y");
+			double y = block[1] + part[1] - eyeY(type, player);
 			double z = block[2] + part[2] - number(type, player, "player.z");
 			turn(type, player, (float) (Math.toDegrees(Math.atan2(z, x)) - 90), (float) -Math.toDegrees(Math.atan2(y, Math.hypot(x, z))));
 			look();
@@ -69,9 +75,13 @@ final class Sight {
 		return ((Number) names.follow(type, target, key)).doubleValue();
 	}
 
+	private double eyeY(Class<?> type, Object player) {
+		return names.has("player.eye_y") ? number(type, player, "player.eye_y") : number(type, player, "player.y") + number(type, player, "player.eye_height");
+	}
+
 	private void turn(Class<?> type, Object player, float yaw, float pitch) {
-		names.call(type, player, "player.set_yaw", yaw);
-		names.call(type, player, "player.set_pitch", pitch);
+		names.put(type, player, "player.set_yaw", yaw);
+		names.put(type, player, "player.set_pitch", pitch);
 	}
 
 	/** For a side, the points on it come before those inside, which help with a block that doesn't fill its space. */
@@ -97,12 +107,12 @@ final class Sight {
 
 	private boolean sees(int[] block, String side) {
 		Object hit = names.follow(game.client(), "client.hit");
-		return isBlock(hit) && Arrays.equals(block, position(hit)) && (side == null || side.equals(side(hit)));
+		return kind(hit).equals("BLOCK") && Arrays.equals(block, position(hit)) && (side == null || side.equals(side(hit)));
 	}
 
-	/** A miss has a position too. */
-	private boolean isBlock(Object hit) {
-		return game.type("hit.block_class").isInstance(hit) && "BLOCK".equals(((Enum<?>) names.follow(game.type("hit.class"), hit, "hit.type")).name());
+	/** BLOCK, ENTITY or MISS. A miss has a position too, and 1.12.2 has one class for all three. */
+	private String kind(Object hit) {
+		return hit == null ? "MISS" : ((Enum<?>) names.follow(game.type("hit.class"), hit, "hit.type")).name();
 	}
 
 	private int[] position(Object hit) {
@@ -119,13 +129,13 @@ final class Sight {
 	Map<String, Object> lookingAt() {
 		Object hit = names.follow(game.client(), "client.hit");
 		Map<String, Object> result = new LinkedHashMap<>();
-		if (isBlock(hit)) {
+		if (kind(hit).equals("BLOCK")) {
 			int[] at = position(hit);
 			result.put("type", "block");
 			result.put("block", Arrays.asList(at[0], at[1], at[2]));
 			result.put("side", side(hit));
 			result.put("is", ScreenReader.orElse("", () -> state(at)));
-		} else if (game.type("hit.entity_class").isInstance(hit)) {
+		} else if (kind(hit).equals("ENTITY")) {
 			Object entity = names.follow(game.type("hit.entity_class"), hit, "hit.entity");
 			result.put("type", "entity");
 			result.put("is", ScreenReader.text(names, game.type("player.class"), entity, "entity.type"));

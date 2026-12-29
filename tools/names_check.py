@@ -30,24 +30,28 @@ NAMES = Path(__file__).resolve().parent.parent / 'agent/src/main/resources/names
 PRIMITIVES = {'B': 'byte', 'C': 'char', 'D': 'double', 'F': 'float', 'I': 'int', 'J': 'long', 'S': 'short', 'Z': 'boolean', 'V': 'void'}
 
 # What the agent does with each key. A new key must be added here too; a test checks that.
-CLASSES = {'client.class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class', 'hit.entity_class', 'pos.class', 'level.class', 'server.class',
-           'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
+CLASSES = {'client.class', 'client.gui_class', 'screenshot.class', 'key.class', 'player.class', 'hit.class', 'hit.block_class',
+           'hit.entity_class', 'pos.class', 'level.class', 'server.class', 'screen.class', 'container.class', 'widget.class', 'textbox.class', 'list.class', 'row.class', 'inventory.class', 'slot.class'}
 CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
-WORDS = {'screenshot.args'}
+WORDS = {'screenshot.args', 'connection.command_prefix'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
 CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'connection.command': ['java.lang.String'],
          'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],
-         'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
+         'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'],
+         'screen.key': ['char', 'int'], 'list.entry': ['int'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
 PATHS = set('''client.instance client.screen client.overlay client.level client.stop client.singleplayer client.tick client.gui_width client.gui_height
     client.world_folder client.connection client.keys client.player client.server client.hit screenshot.target
     key.name key.clicks key.down player.x player.eye_y player.z player.yaw player.pitch entity.type entity.name entity.uuid
     hit.type hit.block hit.side hit.entity pos.x pos.y pos.z level.dimension screen.title screen.closes_on_esc screen.close
-    container.children container.focused widget.text widget.x widget.y widget.width widget.height widget.active widget.visible textbox.value
-    list.row_left list.row_width row.text inventory.left inventory.top inventory.slots
+    container.children container.focused widget.text widget.x widget.y widget.width widget.height widget.active widget.visible
+    textbox.value textbox.x textbox.y textbox.width textbox.height textbox.active textbox.visible textbox.focused player.y player.eye_height
+    list.row_left list.row_width list.row_height list.size list.left list.top list.right list.bottom list.scroll list.header row.text
+    inventory.left inventory.top inventory.slots
     slot.x slot.y slot.active slot.empty slot.item slot.name slot.count'''.split())
 # Where a path starts, if not at the class of its own group.
 STARTS = {'connection.command': '@client.connection', 'screenshot.target': '@client.class', 'hit.block': '@hit.block_class', 'hit.side': '@hit.block_class',
           'hit.entity': '@hit.entity_class', 'entity.type': '@player.class', 'entity.name': '@player.class', 'entity.uuid': '@player.class'}
+ADDED_BY_FORGE = {('net.minecraft.item.Item', 'getRegistryName()'): 'net.minecraft.util.ResourceLocation'}
 ARGUMENTS = {'folder': 'java.io.File', 'name': 'java.lang.String', 'width': 'int', 'height': 'int', 'one': 'int', 'callback': 'java.util.function.Consumer',
              'target': '@screenshot.target'}
 
@@ -210,6 +214,8 @@ class Checker:
         return name
 
     def start(self, key: str) -> str:
+        if key in ('client.gui_width', 'client.gui_height') and 'client.gui_class' in self.names:
+            return self.of_type('@client.gui_class')
         return self.of_type(STARTS.get(key, '@' + key.split('.')[0] + '.class'))
 
     def end(self, at: str, path: str) -> str:
@@ -220,6 +226,7 @@ class Checker:
                 found = [gives for one in self.family(at) for name, takes, gives in self.game[one].methods if name == step[:-2] and not takes]
             else:
                 found = [self.game[one].fields[step] for one in self.parents(at) if step in self.game[one].fields]
+            found = found or [gives for (owner, name), gives in ADDED_BY_FORGE.items() if name == step and owner in self.parents(at)]
             if not found:
                 raise Missing(f'{at} has no {step}')
             at = found[0]
@@ -230,6 +237,8 @@ class Checker:
         if before:
             at = self.end(at, '.'.join(before))
         for one in self.parents(at):
+            if [self.game[one].fields.get(name)] == given:  # the agent sets a field instead
+                return
             for method, takes, _ in self.game[one].methods:
                 if method == name and len(takes) == len(given) and all(map(self.takes, takes, given)):
                     return

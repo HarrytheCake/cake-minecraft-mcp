@@ -23,6 +23,24 @@ public class MinecraftServer {
 		public Entity getPlayer(UUID id) {
 			return id.equals(player.getUUID()) ? player : null;
 		}
+
+		/** 1.12.2's name. */
+		public Object getPlayerByUUID(UUID id) {
+			return oldPlayer(id);
+		}
+	}
+
+	protected Object oldPlayer(UUID id) {
+		return null;
+	}
+
+	/** 1.12.2's names. */
+	public void addScheduledTask(Runnable work) {
+		execute(work);
+	}
+
+	public Object getWorld(int dimension) {
+		return null;
 	}
 
 	public PlayerList getPlayerList() {

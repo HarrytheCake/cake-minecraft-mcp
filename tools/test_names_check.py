@@ -151,3 +151,17 @@ def test_which_releases():
     versions = [{'id': i, 'type': t} for i, t in (('26.4.1', 'release'), ('26w10a', 'snapshot'), ('1.21.11', 'release'), ('1.14.4', 'release'), ('1.14.3', 'release'),
                                                    ('1.12.1', 'release'), ('1.12', 'release'), ('1.11.2', 'release'))]
     assert [v['id'] for v in nc.releases(versions)] == ['1.12', '1.12.1', '1.14.3', '1.14.4', '1.21.11', '26.4.1']
+
+
+def test_what_only_1_12_needs():
+    client, size, entity, item, place = 'net.minecraft.client.Minecraft', 'net.game.Size', 'net.game.Entity', 'net.minecraft.item.Item', 'net.minecraft.util.ResourceLocation'
+    game = {client: nc.Class('java.lang.Object', (), {}, []),
+            size: nc.Class('java.lang.Object', (), {}, [('width', (), 'int')]),
+            entity: nc.Class('java.lang.Object', (), {'yaw': 'float', 'pitch': 'int'}, []),
+            item: nc.Class('java.lang.Object', (), {}, []),
+            'net.game.Slot': nc.Class('java.lang.Object', (), {'item': item}, []),
+            place: nc.Class('java.lang.Object', (), {}, [('toString', (), 'java.lang.String')])}
+    names = {'client.class': client, 'client.gui_class': size, 'client.gui_width': 'width()', 'client.gui_height': 'height()',  # asked at another object
+             'player.class': entity, 'player.set_yaw': 'yaw', 'player.set_pitch': 'pitch',  # a field to set, the second of another type
+             'slot.class': 'net.game.Slot', 'slot.item': 'item.getRegistryName().toString()'}  # a method that Forge adds
+    assert nc.check(names, game) == {'client.gui_height': 'net.game.Size has no height()', 'player.set_pitch': 'net.game.Entity has no pitch(float)'}

@@ -214,6 +214,18 @@ public final class Names {
 		}
 	}
 
+	/** Sets the field stored under the key, or calls the method with this name, as setYRot. */
+	void put(Class<?> type, Object target, String key, Object value) {
+		if (find(type, get(key)) instanceof Field) set(type, target, key, value);
+		else call(type, target, key, value);
+	}
+
+	/** Throws if {@link #put} would find neither. */
+	void checkPut(Class<?> type, String key, Class<?> value) {
+		Member field = find(type, get(key));
+		if (field == null || !takes(new Class<?>[] {typeOf(field)}, new Class<?>[] {value})) checkCall(type, key, value);
+	}
+
 	public static <T extends AccessibleObject> T open(T member) {
 		member.setAccessible(true);
 		return member;

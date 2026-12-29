@@ -3,6 +3,7 @@ package io.github.harrythecake.cakeminecraftmcp.game;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.Log;
 import java.io.File;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -276,7 +277,31 @@ public final class Game {
 
 	/** Width and height in GUI coordinates. Main thread only. */
 	public int[] guiSize() {
-		return new int[] {(Integer) names.follow(client, "client.gui_width"), (Integer) names.follow(client, "client.gui_height")};
+		Object window = client;
+		if (names.has("client.gui_class")) { // 1.12.2 calculates it anew each time
+			try {
+				window = guiClass().newInstance(client);
+			} catch (InvocationTargetException e) {
+				throw Names.unchecked(e.getCause());
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		return new int[] {(Integer) names.follow(window, "client.gui_width"), (Integer) names.follow(window, "client.gui_height")};
+	}
+
+	private Constructor<?> guiClass() {
+		for (Constructor<?> c : type("client.gui_class").getConstructors()) {
+			if (c.getParameterCount() == 1 && c.getParameterTypes()[0].isInstance(client)) return c;
+		}
+		throw new BridgeError(Names.MISSING, names.get("client.gui_class") + " isn't made from the client.");
+	}
+
+	/** Throws if this version lacks a name {@link #guiSize} needs. */
+	public void checkGuiSize() {
+		Class<?> type = names.has("client.gui_class") ? guiClass().getDeclaringClass() : client.getClass();
+		names.check(type, "client.gui_width");
+		names.check(type, "client.gui_height");
 	}
 
 	/** While the game loads its resources, it ignores clicks and keys. Main thread only. */

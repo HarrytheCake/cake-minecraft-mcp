@@ -47,10 +47,7 @@ public final class ClickOperations {
 		operations.put("scroll", this::scroll);
 		operations.put("type", this::type);
 		game.needs("type", screens::checkFocus);
-		game.needs("click", () -> {
-			game.names().check(game.client().getClass(), "client.gui_width");
-			game.names().check(game.client().getClass(), "client.gui_height");
-		});
+		game.needs("click", game::checkGuiSize);
 	}
 
 	private Map<String, Object> window() {

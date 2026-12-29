@@ -12,6 +12,9 @@ import java.util.concurrent.Callable;
 
 /** Opens a screen by key mapping or class, or closes one, and waits until another screen shows. */
 final class ScreenOpener {
+	/** LWJGL 2's code. */
+	private static final int OLD_ESCAPE = 1;
+
 	private final Game game;
 	private final Names names;
 	private final Screens screens;
@@ -36,8 +39,12 @@ final class ScreenOpener {
 	void checkClose() {
 		Class<?> client = game.client().getClass();
 		names.check(client, "client.screen");
-		names.check(game.type("screen.class"), "screen.closes_on_esc");
-		names.check(game.type("screen.class"), "screen.close");
+		if (names.has("screen.key")) {
+			names.checkCall(game.type("screen.class"), "screen.key", char.class, int.class);
+		} else {
+			names.check(game.type("screen.class"), "screen.closes_on_esc");
+			names.check(game.type("screen.class"), "screen.close");
+		}
 		names.checkCall(client, "client.set_screen", game.type("screen.class"));
 	}
 
@@ -146,6 +153,10 @@ final class ScreenOpener {
 			return;
 		}
 		Class<?> type = game.type("screen.class");
+		if (names.has("screen.key")) {
+			names.call(type, screen, "screen.key", (char) 0, OLD_ESCAPE);
+			return;
+		}
 		if (!(Boolean) names.follow(type, screen, "screen.closes_on_esc")) {
 			throw unsupported("This screen ignores Esc. Click one of its buttons instead.");
 		}

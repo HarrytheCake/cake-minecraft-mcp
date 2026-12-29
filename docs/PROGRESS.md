@@ -32,7 +32,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 ## Step 6: other versions
 
-- [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names
+- [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names. 1.12.2 has them too since then, with its own way to read screens; tested only with stand-ins so far
 - [ ] 6b 1.20.1 Forge: names, real session, KubeJS check
 - [ ] 6c 1.21.1 NeoForge: names, real session, KubeJS check
 - [ ] 6d 26.4.1 Fabric: names, real session

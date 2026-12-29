@@ -1,5 +1,7 @@
 package io.github.harrythecake.cakeminecraftmcp.game;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -79,17 +81,28 @@ final class ScreenReader {
 	private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 	private int visits;
 
+	/** 1.12.2: a screen lists only its buttons. Text boxes and lists are known to its own fields alone. */
+	static boolean usesFields(Names names) {
+		return names.has("list.entry");
+	}
+
 	ScreenReader(Game game, Object screen) {
 		names = game.names();
 		container = game.type("container.class");
 		widget = game.type("widget.class");
 		textbox = game.type("textbox.class");
 		list = game.type("list.class");
-		row = game.type("row.class");
+		row = usesFields(names) ? null : game.type("row.class");
 		slot = game.type("slot.class");
 		int[] size = game.guiSize();
 		Area window = new Area(0, 0, size[0], size[1]);
 		children(screen, window, 0);
+		if (usesFields(names)) {
+			for (Object value : fieldsOf(screen, container)) {
+				if (textbox.isInstance(value)) safely(() -> box(value, window));
+				if (list.isInstance(value)) safely(() -> oldRows(value, window));
+			}
+		}
 		Class<?> inventory = game.type("inventory.class");
 		if (inventory.isInstance(screen)) safely(() -> slots(inventory, screen, window));
 	}
@@ -97,12 +110,22 @@ final class ScreenReader {
 	/** Throws if this version lacks a name that is needed here. */
 	static void check(Game game) {
 		Names names = game.names();
-		String[] paths = {"container.children", "widget.text", "widget.x", "widget.y", "widget.width", "widget.height", "widget.active",
-				"widget.visible", "textbox.value", "list.row_left", "list.row_width", "row.text", "inventory.left",
-				"inventory.top", "inventory.slots", "slot.x", "slot.y", "slot.active", "slot.empty", "slot.item", "slot.name", "slot.count"};
-		for (String path : paths) names.check(game.type(path.substring(0, path.indexOf('.')) + ".class"), path);
+		check(game, "container.children", "widget.text", "widget.x", "widget.y", "widget.width", "widget.height", "widget.active",
+				"widget.visible", "textbox.value", "list.row_width", "inventory.left",
+				"inventory.top", "inventory.slots", "slot.x", "slot.y", "slot.active", "slot.empty", "slot.item", "slot.name", "slot.count");
+		if (usesFields(names)) {
+			check(game, "textbox.x", "textbox.y", "textbox.width", "textbox.height", "textbox.active", "textbox.visible", "list.size", "list.left",
+					"list.top", "list.right", "list.bottom", "list.scroll", "list.header", "list.row_height");
+			names.checkCall(game.type("list.class"), "list.entry", int.class);
+			return;
+		}
+		check(game, "list.row_left", "row.text");
 		names.checkCall(game.type("list.class"), "list.row_top", int.class);
 		names.checkCall(game.type("list.class"), "list.row_bottom", int.class);
+	}
+
+	private static void check(Game game, String... paths) {
+		for (String path : paths) game.names().check(game.type(path.substring(0, path.indexOf('.')) + ".class"), path);
 	}
 
 	private interface Work {
@@ -170,9 +193,72 @@ final class ScreenReader {
 	}
 
 	private Area areaOf(Object child) {
-		int x = number(widget, child, "widget.x");
-		int y = number(widget, child, "widget.y");
-		return new Area(x, y, x + number(widget, child, "widget.width"), y + number(widget, child, "widget.height"));
+		return areaOf(widget, child, "widget");
+	}
+
+	private Area areaOf(Class<?> type, Object child, String group) {
+		int x = number(type, child, group + ".x");
+		int y = number(type, child, group + ".y");
+		return new Area(x, y, x + number(type, child, group + ".width"), y + number(type, child, group + ".height"));
+	}
+
+	/** The values in the object's own fields, up to this class. */
+	private static List<Object> fieldsOf(Object thing, Class<?> end) {
+		List<Object> values = new ArrayList<>();
+		for (Class<?> c = thing.getClass(); c != null && c != end; c = c.getSuperclass()) {
+			List<Object> its = new ArrayList<>();
+			for (Field f : c.getDeclaredFields()) {
+				if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
+				Object value = orElse(null, () -> Names.open(f).get(thing));
+				if (value != null) its.add(value);
+			}
+			values.addAll(0, its);
+		}
+		return values;
+	}
+
+	private void box(Object box, Area visible) {
+		if (!seen.add(box) || !flag(textbox, box, "textbox.visible")) return;
+		add(widgets, widgets.size(), box, flag(textbox, box, "textbox.active"), areaOf(textbox, box, "textbox"), visible);
+	}
+
+	/** The rows of 1.12.2. Those with buttons or text boxes show these instead. */
+	private void oldRows(Object parent, Area visible) {
+		if (!seen.add(parent)) return;
+		int left = number(list, parent, "list.left");
+		int top = number(list, parent, "list.top");
+		int right = number(list, parent, "list.right");
+		Area shown = new Area(left, top, right, number(list, parent, "list.bottom")).and(visible);
+		if (shown.isEmpty()) return;
+		int width = number(list, parent, "list.row_width");
+		int height = number(list, parent, "list.row_height");
+		int rowLeft = left + (right - left) / 2 - width / 2 + 2;
+		int first = top + 4 - number(list, parent, "list.scroll") + number(list, parent, "list.header");
+		int size = number(list, parent, "list.size");
+		for (int i = Math.max(0, (shown.top - first) / height); i < size && first + i * height < shown.bottom; i++) {
+			Area area = new Area(rowLeft, first + i * height, rowLeft + width, first + i * height + height - 4);
+			int index = i;
+			safely(() -> {
+				Object entry = names.call(list, parent, "list.entry", index);
+				if (entry == null) return;
+				int before = widgets.size();
+				for (Object value : fieldsOf(entry, Object.class)) {
+					if (widget.isInstance(value)) safely(() -> visit(value, shown, 0));
+					if (textbox.isInstance(value)) safely(() -> box(value, shown));
+				}
+				if (widgets.size() == before) add(widgets, widgets.size(), entry, true, area, shown);
+			});
+		}
+	}
+
+	/** The text box that says it has the focus, or null. Screens of 1.12.2 don't know it. */
+	static Map<String, Object> focusedBox(Game game, Object screen) {
+		Class<?> textbox = game.type("textbox.class");
+		if (screen == null) return null;
+		for (Object value : fieldsOf(screen, game.type("container.class"))) {
+			if (textbox.isInstance(value) && orElse(false, () -> (Boolean) game.names().follow(textbox, value, "textbox.focused"))) return describeFocused(game, value);
+		}
+		return null;
 	}
 
 	private void add(List<Element> to, int index, Object thing, boolean active, Area area, Area visible) {
@@ -226,7 +312,7 @@ final class ScreenReader {
 
 	String text(Element of) {
 		if (widget.isInstance(of.thing)) return text(names, widget, of.thing, "widget.text");
-		if (row.isInstance(of.thing)) return text(names, row, of.thing, "row.text");
+		if (row != null && row.isInstance(of.thing)) return text(names, row, of.thing, "row.text");
 		if (slot.isInstance(of.thing) && hasItem(of)) return text(names, slot, of.thing, "slot.name");
 		return "";
 	}
