@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeError;
 import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -111,6 +114,25 @@ class OldVersionTest {
 		assertEquals("[]", missing.stream().map(m -> ((Map<?, ?>) m).get("operation")).collect(Collectors.toList()).toString());
 		assertEquals("in_world", game.status().get("state"));
 		assertTrue(game.status().get("tick") instanceof Long);
+	}
+
+	@Test
+	void opensOnlyTheBridgesCopyOfAWorld() throws Exception {
+		assertEquals("WORLD_OPEN", code("open_world"));
+		client.closeWorld();
+		Path marker = Paths.get("saves", "cake-minecraft-mcp", "cake-minecraft-mcp-copy.txt");
+		byte[] text = Files.readAllBytes(marker); // made by the build
+		Files.delete(marker);
+		try {
+			assertEquals("OTHER_WORLD", code("open_world"));
+		} finally {
+			Files.write(marker, text);
+		}
+		assertEquals("title", game.status().get("state"));
+		assertEquals(Collections.emptyMap(), run("open_world")); // longer than the bridge waits for an answer
+		for (int i = 0; i < 300 && client.opened.isEmpty(); i++) Thread.sleep(10);
+		assertEquals("[cake-minecraft-mcp as cake-minecraft-mcp with null]", client.opened.toString());
+		assertEquals("in_world", game.status().get("state"));
 	}
 
 	@Test

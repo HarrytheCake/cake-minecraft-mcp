@@ -164,6 +164,22 @@ public final class Game {
 		throw new BridgeError("OTHER_WORLD", why + " Only the author can allow other worlds, with allow_other_worlds = true in the profile.");
 	}
 
+	/** For versions that can't start with a world: opens the bridge's copy, and no other. Doesn't wait until it's open. */
+	public void openWorld() {
+		act(() -> {
+			if (names.follow(client, "client.level") != null || (Boolean) names.follow(client, "client.singleplayer")) {
+				throw new BridgeError("WORLD_OPEN", "A world is open already.");
+			}
+			if (!MARKER.isFile()) throw new BridgeError("OTHER_WORLD", "There is no copy of a template world.");
+			return null;
+		});
+		later(() -> names.call(client.getClass(), client, "client.open_world", OUR_WORLD, OUR_WORLD, null));
+	}
+
+	void checkOpenWorld() {
+		names.checkCall(client.getClass(), "client.open_world", String.class, String.class, null);
+	}
+
 	/** A question that may delete or change a world. It shows before one is open. Main thread only. */
 	boolean asksAboutWorld() {
 		return names.follow(client, "client.level") == null && shows("client.world_questions");

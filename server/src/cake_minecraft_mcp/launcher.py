@@ -32,11 +32,14 @@ CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending th
 WORLD_WAIT_S = 20  # the title may show for a moment before the world loads; a question to the player stays
 
 
-def check_quick_play(version: str) -> None:
+def has_quick_play(version: str) -> bool:
+    """Whether the game itself can start with a world. On 1.12 the agent opens it."""
     number = re.match(r'(\d+)\.(\d+)', version)
-    if not number or tuple(map(int, number.groups())) < (1, 20):
-        raise BridgeError('NOT_ON_THIS_VERSION', f'Minecraft {version} can\'t start with a world; 1.20 and newer can. Start '
+    found = tuple(map(int, number.groups())) if number else (0, 0)
+    if found < (1, 20) and found != (1, 12):
+        raise BridgeError('NOT_ON_THIS_VERSION', f'Minecraft {version} can\'t start with a world; 1.12, 1.20 and newer can. Start '
                                                  f'without open_world.')
+    return found >= (1, 20)
 
 
 def check_jvm_args(profile: Profile, args: Sequence[str]) -> None:
@@ -94,8 +97,7 @@ class Launcher:
         `without_gradle` uses the last normal start's Java command, so nothing is compiled. `copy` does that in a run folder of its own.
         """
         check_jvm_args(profile, jvm_args)
-        if open_world:
-            check_quick_play(profile.mc_version)
+        quick_play = open_world and has_quick_play(profile.mc_version)
         if not self.agent_jar.is_file():
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
@@ -105,7 +107,7 @@ class Launcher:
         direct = DirectStart(self.home, profile) if without_gradle or copy else None
         command = direct or self._command(profile)
         cancel = cancel or threading.Event()
-        extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if open_world else []}
+        extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if quick_play else []}
         self.tidy()
         with self._preparing:
             lock, slots = self._reserve(profile, MIN_FREE_WITHOUT_GRADLE_GB if direct else MIN_FREE_GB)
@@ -124,7 +126,7 @@ class Launcher:
                 game.cancel = cancel
                 created(game)
                 with quiet_windows(game):
-                    self._wait_until_ready(game, open_world)
+                    self._wait_until_ready(game, open_world, quick_play)
                 game.phase = 'running'
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
@@ -348,7 +350,7 @@ class Launcher:
                 return pid
         return None
 
-    def _wait_until_ready(self, game: GameHandle, open_world: bool) -> None:
+    def _wait_until_ready(self, game: GameHandle, open_world: bool, quick_play: bool) -> None:
         self._note(game)
         waits_at, waits_since = None, 0.0  # the screen that shows instead of the world
         limit_s = game.profile.start_timeout_s
@@ -378,6 +380,9 @@ class Launcher:
                 status = self._status_if_any(game)
                 if status.get('state') in ({'in_world'} if open_world else READY):
                     return
+                if open_world and not quick_play and status.get('state') == 'title':
+                    game.call('open_world')
+                    quick_play = True
                 screen = status.get('screen') if status.get('state') in READY else None
                 if screen != waits_at:
                     waits_at, waits_since = screen, time.monotonic()

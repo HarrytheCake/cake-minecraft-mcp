@@ -223,6 +223,8 @@ class World:
         if self.opened is None:
             raise Refused('NOT_IN_WORLD', 'Keys need a world.')
         self.log.chat('The chest creaks')
+        if args.get('block'):  # the server answers a moment later
+            threading.Timer(0.2, setattr, (self, 'screen', 'ContainerScreen')).start()
         return {'looking_at': {'type': 'nothing'}, 'before': before, 'after': self.status(), 'press_read': True, 'held_ticks': args['hold_ticks']}
 
     def call(self, args):
@@ -348,6 +350,15 @@ def mods() -> dict:
     return {'count': 2, 'mods': ['minecraft 1.20.4', 'fakemod 1.0']}
 
 
+def open_world() -> dict:
+    if mode == 'partly':
+        raise Refused('NOT_ON_THIS_VERSION', 'client.open_world is missing.')
+    with (folder / 'open_world').open('a') as f:
+        f.write('x')
+    world.quick_play = 'cake-minecraft-mcp'
+    return {}
+
+
 def operate(op: str, args: dict) -> dict:
     if world.frozen > time.time():
         raise Refused('GAME_NOT_RESPONDING', 'It may be frozen.')
@@ -359,7 +370,7 @@ def operate(op: str, args: dict) -> dict:
         raise Refused('CLICK_REFUSED', 'The library refused it.')
     if op == 'refuse':
         raise Refused('NOT_IN_WORLD', 'Open a world first.')
-    return {'status': odd_status, 'stop': stop, 'mods': mods, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
+    return {'status': odd_status, 'stop': stop, 'mods': mods, 'open_world': open_world, 'screen': world.show, 'window': lambda: {'width': 4, 'height': 2},
             'screenshot': lambda: screenshot(args), 'click': lambda: world.click(args), 'type': lambda: world.type(args),
             'scroll': lambda: world.scroll(args), 'command': lambda: world.command(args),
             'use': lambda: world.use(args), 'call': lambda: world.call(args),

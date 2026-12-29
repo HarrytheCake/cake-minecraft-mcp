@@ -35,7 +35,7 @@ CLASSES = {'client.class', 'client.gui_class', 'screenshot.class', 'key.class', 
 CLASS_LISTS = {'client.join_screens', 'client.world_screens', 'client.world_questions', 'client.loading_screens', 'client.server_screens'}
 WORDS = {'screenshot.args', 'connection.command_prefix'}
 # Methods with arguments. '@key' is the type at the end of that key's path, or the class in it.
-CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'connection.command': ['java.lang.String'],
+CALLS = {'client.run': ['java.lang.Runnable'], 'client.set_screen': ['@screen.class'], 'client.pick': ['float'], 'client.open_world': ['java.lang.String', 'java.lang.String', 'null'], 'connection.command': ['java.lang.String'],
          'player.set_yaw': ['float'], 'player.set_pitch': ['float'], 'level.block': ['@pos.class'], 'level.block_entity': ['@pos.class'],
          'server.run': ['java.lang.Runnable'], 'server.level': ['@level.dimension'], 'server.player': ['@entity.uuid'],
          'screen.key': ['char', 'int'], 'list.entry': ['int'], 'list.row_top': ['int'], 'list.row_bottom': ['int']}
@@ -197,7 +197,7 @@ class Checker:
                 yield from self.family(interface)
 
     def takes(self, wanted: str, given: str) -> bool:
-        return wanted == given or wanted == 'java.lang.Object' or wanted in self.family(given)
+        return given == 'null' and wanted not in PRIMITIVES.values() or wanted == given or wanted == 'java.lang.Object' or wanted in self.family(given)
 
     def of_type(self, key: str) -> str:
         """'@key' -> the class in that key, or the type at the end of its path. Anything else is a type already."""

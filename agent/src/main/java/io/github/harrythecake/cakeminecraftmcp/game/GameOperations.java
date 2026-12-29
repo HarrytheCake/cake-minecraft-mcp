@@ -6,7 +6,7 @@ import io.github.harrythecake.cakeminecraftmcp.core.BridgeServer.Operation;
 import java.util.Collections;
 import java.util.Map;
 
-/** The operations screen, command, open_screen, use and mods. */
+/** The operations screen, command, open_screen, use, mods and, for old versions, open_world. */
 public final class GameOperations {
 	private static final long OPEN_LIMIT_MS = 2_000;
 	private static final int MAX_COMMAND = 256; // the chat screen's own limit, with the slash
@@ -34,6 +34,13 @@ public final class GameOperations {
 			game.require(Args.flag(args, "close") ? "close_screen" : "open_screen");
 			return opener.open(args);
 		});
+		if (game.names().has("client.open_world")) { // before 1.20
+			add(operations, "open_world", game::checkOpenWorld, args -> {
+				game.openWorld();
+				screens.changed();
+				return Collections.emptyMap();
+			});
+		}
 		Use use = new Use(game, screens);
 		add(operations, "use", use::check, use::use);
 		add(operations, "mods", this::mods, args -> game.act(() -> mods().list()));

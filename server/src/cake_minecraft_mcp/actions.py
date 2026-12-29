@@ -189,7 +189,9 @@ def use(game: GameHandle, key: str, block: list[int] | None, side: str | None, s
     position = game.log.end()
     result = _act(game, 'use', {'key': key, 'block': block, 'side': side, 'sneak': sneak, 'hold_ticks': hold_ticks})
     try:
-        return result | _let_time_pass(game, ticks, cancel) | _chat_from(game, position) | {'log_position': position}
+        passed = _let_time_pass(game, ticks, cancel)
+        after = {name: value for name, value in ask_singleplayer(game).items() if name in result['after']}  # the server may answer late
+        return result | {'after': after} | passed | _chat_from(game, position) | {'log_position': position}
     except BridgeError as e:
         raise BridgeError(e.code, f'The key was pressed. After that: {e.message}', **e.details) from None
 

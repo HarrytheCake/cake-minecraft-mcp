@@ -62,6 +62,7 @@ public class OldMinecraft {
 
 	public final List<String> sent = new CopyOnWriteArrayList<>();
 	public final List<String> used = new CopyOnWriteArrayList<>();
+	public final List<String> opened = new CopyOnWriteArrayList<>();
 	public GuiScreen currentScreen;
 	public World world;
 	public EntityPlayerSP player;
@@ -79,8 +80,22 @@ public class OldMinecraft {
 		server = new IntegratedServer();
 	}
 
+	/** Holds up the main thread while the world loads, as in the game. Null: the world has settings of its own. */
+	public void launchIntegratedServer(String folder, String name, World settings) throws InterruptedException {
+		Thread.sleep(1200);
+		opened.add(folder + " as " + name + " with " + settings);
+		openWorld();
+	}
+
 	public boolean isIntegratedServerRunning() {
 		return server != null;
+	}
+
+	public void closeWorld() {
+		world = null;
+		player = null;
+		server = null;
+		currentScreen = new GuiMainMenu();
 	}
 
 	public IntegratedServer getIntegratedServer() {

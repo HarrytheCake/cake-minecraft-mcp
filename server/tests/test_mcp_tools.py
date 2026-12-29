@@ -104,6 +104,8 @@ def test_using_things_in_the_world(setup):
     async def work(client):
         await start(client)
         used = await ok(client, 'mc_use', block=[1, -60, 2], side='up', sneak=True)
+        assert (used['before']['screen'], used['after']['screen']) == (None, 'ContainerScreen')  # after the wait
+        assert used['after']['tick'] >= used['before']['tick'] + 10
         assert used['looking_at'] == {'type': 'nothing'} and used['press_read'] is True and used['held_ticks'] == 0
         assert used['chat'] == ['The chest creaks'] and used['ticks_waited'] >= 10 and 'not_available' not in used['before'] | used['after']
         found = await ok(client, 'mc_wait_log', text='creaks', limit_s=1, position=used['log_position'])

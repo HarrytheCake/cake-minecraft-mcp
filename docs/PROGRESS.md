@@ -34,8 +34,8 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 - [x] 6a `tools/names_check.py` over all releases from 1.12: 1.19.3 to 1.21.5 fit fully, 1.17 to 1.21.8 almost. 1.20.1, 1.21.1 and 26.4.1 have the full set of names. 1.12.2 has them too since then, with its own way to read screens; tested only with stand-ins so far
 - [x] 6b 1.20.1 Forge: real session with every tool and the KubeJS check pass (`testbeds/kubejs-1.20.1`). Found and fixed: names of mods, lists before 1.20.3, arguments ModDevGradle adds late
-- [ ] 6c 1.21.1 NeoForge: names, real session, KubeJS check
-- [ ] 6d 26.4.1 Fabric: names, real session
+- [x] 6c 1.21.1 NeoForge: real session with every tool and the KubeJS check pass at the first try (`testbeds/kubejs-1.21.1`)
+- [x] 6d 26.4.1 Fabric: real session with every tool passes, with typing, scrolling and Shift-click through SDL. Found and fixed: `after` of `mc_use` was read before the wait
 - [ ] 6e 1.12.2 Forge: names, real session
 - [ ] 6f `results/step-6.md`, review, fixes, push
 
