@@ -130,9 +130,11 @@ def test_playing_many_steps(setup):
         assert done['played'] == 3 and done['failed'] == {} and 'not_available' not in done['after'] and 'log_position' in done
         assert clicks(setup, 'world-1') == [{'steps': [
             {'look': [90, -5.5], 'keys': ['key.hotbar.1', 'key.use']}, {'clicks': [{'target': '1.s0', 'button': 1, 'shift': True}, {'x': 4, 'y': 5, 'button': 0, 'shift': False}]}, {'text': ' a', 'enter': True}]}]
-        for wrong in ([], [{'look': [1]}], [{'look': [0, 91]}], [{'keys': 'a'}], [{'clicks': [{'x': 1, 'button': 'up'}]}], [{'sleep': 1}], [{'text': ''}], [{'text': 'a' * 101}], [{'look': [0, 0]}] * 201):
+        for wrong in ([], [{'look': [1]}], [{'look': [0, 91]}], [{'keys': 'a'}], [{'clicks': [{'x': 1, 'button': 'up'}]}], [{'sleep': 1}], [{'text': ''}], [{'text': 'a' * 101}], [{'look': [0, 0]}] * 501, [{'at': -1, 'enter': True}]):
             await refused(client, 'mc_play', 'steps', steps=wrong)
         assert len(clicks(setup, 'world-1')) == 1
+        await ok(client, 'mc_play', steps=[{'at': 0, 'enter': True}, {'at': 1.5, 'look': [0, 0]}], start_time=1800000000.25)
+        assert clicks(setup, 'world-1')[1] == {'start_time': 1800000000.25, 'steps': [{'at': 0, 'enter': True}, {'at': 1.5, 'look': [0, 0]}]}
     setup.run(work)
 
 

@@ -91,7 +91,7 @@ def test_the_tools(setup):
             'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'},
             'mc_type': {'text', 'key', 'shift', 'ctrl'}, 'mc_scroll': {'direction', 'notches', 'target', 'text', 'x', 'y'}, 'mc_screenshot': {'max_size'},
             'mc_use': {'key', 'block', 'side', 'sneak', 'hold_ticks', 'ticks'},
-            'mc_play': {'steps'},
+            'mc_play': {'steps', 'start_time'},
             'mc_call': {'method', 'field', 'class_name', 'args', 'static_field', 'block_entity', 'thread'},
             'mc_read_chat': {'position'}, 'mc_wait_log': {'text', 'regex', 'limit_s', 'position'}}
         for tool in tools.values():

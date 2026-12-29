@@ -96,7 +96,7 @@ class GameHandle:
             raise self.end_error()
 
     def call(self, operation: str, **args) -> dict:
-        return self._ask(operation, args, limit_s=60)  # holding a key takes up to 10 s of the game's time
+        return self._ask(operation, args, limit_s=150 if operation == 'play' else 60)  # play takes up to 110 s, holding a key 10 s of the game's time
 
     def _ask(self, operation: str, args: dict, limit_s: float = 30) -> dict:
         self.check_running()

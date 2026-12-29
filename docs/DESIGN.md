@@ -140,7 +140,7 @@ After those: 1.16.5, 1.18.2 and 1.19.2, then others when needed.
 
 ## Tools
 
-The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. With `mc_use` and `mc_call` from the [next section](#acting-in-the-world-and-in-a-mod) that makes fourteen. Since 2026-12-28 there is `mc_play` too, because single calls take several ticks each, and random input under stress needs many a tick. They're the same on every version. A parameter the tool doesn't know is an error, so a wrong name never passes unnoticed.
+The agreed eight, plus four **(proposal)**: `mc_status`; `mc_screen`, because clicking needs to know what is on the screen; and since [step 4](results/step-4.md) `mc_type` and `mc_scroll`, because two of its three checks couldn't be done without them. With `mc_use` and `mc_call` from the [next section](#acting-in-the-world-and-in-a-mod) that makes fourteen. Since 2026-12-28 there is `mc_play` too, because single calls take several ticks each, and random input under stress needs many a tick. Its steps can have a clock time, so several games can act at the same moment. They're the same on every version. A parameter the tool doesn't know is an error, so a wrong name never passes unnoticed.
 
 Every tool except `mc_start` takes an optional `game` id. It can be left out while this server runs exactly one game; with more, leaving it out is an error, so an action never lands in the wrong game.
 
@@ -262,7 +262,7 @@ The same steps run when the MCP session ends. If the server itself is killed, th
 - Each game has its own id, token, port, session folder and run folder. Two games never share a run folder, so `mc_start` refuses a second game in the same one. For more games of one project, `copy` gives each a run folder of its own in `~/.cake-minecraft-mcp/copies/`: mods, settings and scripts are copied at the first use, worlds and logs are not.
 - Inside one game, actions run one after another. Status, chat and log waits can run alongside them.
 - Different games run fully in parallel.
-- **The limit is two** unless the author starts the server with `--max-games`, up to 12. Above two, the bridge reserves both slots of the other two slot systems, so no other test starts a game meanwhile.
+- **The limit is two** unless the author starts the server with `--max-games`, up to 16. Above two, the bridge reserves both slots of the other two slot systems, so no other test starts a game meanwhile.
 
 ### The twelve-game test
 

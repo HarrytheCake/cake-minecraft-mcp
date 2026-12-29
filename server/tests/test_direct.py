@@ -253,7 +253,7 @@ def test_more_than_two_games_hold_all_slots_until_the_last_is_gone(recorded, set
 def test_more_games_need_both_slots(recorded, setup):  # noqa: F811
     launcher, profile = recorded
     launcher.start(profile, copy=1)
-    many = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases, stop_limit_s=1, max_games=12)
+    many = Launcher(launcher.agent_jar, launcher.home, launcher._slot_bases, stop_limit_s=1, max_games=16)
     error = code(lambda: many.start(profile, copy=2))
     assert error.code == 'NO_FREE_SLOT' and 'Two dev clients' not in error.message and '--max-games' in error.message
     assert len(slots(setup.root)) == 2  # only the first game's

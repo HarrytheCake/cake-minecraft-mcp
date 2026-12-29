@@ -27,6 +27,7 @@ class PlayTest {
 	/** Reads a click at the next question, like SDL and LWJGL 2, or at once, like GLFW. */
 	static final class FakeMouse implements Play.Input {
 		final List<String> clicks = new ArrayList<>();
+		final List<Double> moments = new ArrayList<>();
 		boolean late;
 		boolean never;
 		int waiting;
@@ -43,6 +44,7 @@ class PlayTest {
 			if (waiting > 0) throw new IllegalStateException("the last one isn't read yet");
 			if (held != 0) throw new IllegalStateException("shift is still down");
 			clicks.add((int) x + " " + (int) y + " " + button + " " + modifiers);
+			moments.add(System.currentTimeMillis() / 1000.0);
 			held = modifiers;
 			if (late || never) waiting = 2;
 		}
@@ -159,6 +161,53 @@ class PlayTest {
 		nothingIsLeft();
 	}
 
+	Map<?, ?> play(double start, String steps) throws Exception {
+		Map<String, Object> args = new HashMap<>();
+		args.put("start_time", start);
+		args.put("steps", Json.parse(steps));
+		return (Map<?, ?>) operations.get("play").run(args);
+	}
+
+	/** Several games can play together like this: each entry has its moment, whatever tick it is. */
+	@Test
+	void playsEachEntryAtItsMoment() throws Exception {
+		client.ticking = false; // without moments, each would take 100 ms
+		game.onMainThread(() -> {
+			client.setScreen(new InventoryScreen(client.player));
+			return null;
+		});
+		double start = System.currentTimeMillis() / 1000.0 + 0.4;
+		double[] at = {0, 0.05, 0.1, 0.6, 1.7}; // the last one is later than the limit of 1.5 s, which counts from there
+		StringBuilder steps = new StringBuilder();
+		for (double one : at) steps.append(steps.length() == 0 ? "[" : ",").append("{\"at\":").append(one).append(",\"clicks\":[{\"x\":1,\"y\":1}]}");
+		Map<?, ?> result = play(start, steps + "]");
+		assertEquals(5, result.get("played"), result.toString());
+		for (int i = 0; i < at.length; i++) {
+			double off = mouse.moments.get(i) - start - at[i];
+			assertTrue(off > -0.02 && off < 0.08, i + " was " + off + " s off");
+		}
+		assertTrue(((Number) result.get("latest_ms")).longValue() < 80, result.toString());
+		assertFalse(play("[{\"look\":[0,0]}]").containsKey("latest_ms"));
+	}
+
+	@Test
+	void saysHowLateItWas() throws Exception {
+		Map<?, ?> result = play(System.currentTimeMillis() / 1000.0 - 2, "[{\"at\":1,\"look\":[0,0]},{\"look\":[1,0]},{\"at\":1.5,\"look\":[2,0]}]");
+		assertEquals(3, result.get("played"));
+		long late = ((Number) result.get("latest_ms")).longValue();
+		assertTrue(late > 950 && late < 1300, result.toString());
+	}
+
+	@Test
+	void refusesMomentsThatCannotBe() {
+		double now = System.currentTimeMillis() / 1000.0;
+		for (String wrong : new String[] {"[{\"at\":-1,\"look\":[0,0]}]", "[{\"at\":\"1\",\"look\":[0,0]}]", "[{\"at\":2,\"look\":[0,0]},{\"at\":1,\"look\":[0,0]}]", "[{\"at\":100,\"look\":[0,0]}]", "[{\"at\":1}]"}) {
+			assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> play(now, wrong), wrong).code(), wrong);
+		}
+		assertTrue(assertThrows(BridgeError.class, () -> play("[{\"at\":1,\"look\":[0,0]}]")).getMessage().contains("start_time"));
+		assertTrue(assertThrows(BridgeError.class, () -> play(now + 3600, "[{\"at\":1,\"look\":[0,0]}]")).getMessage().contains("90"));
+	}
+
 	@Test
 	void typesIntoTheScreenAKeyOpened() throws Exception {
 		for (boolean late : new boolean[] {false, true}) {
@@ -208,7 +257,7 @@ class PlayTest {
 				"[{\"clicks\":[{}]}]", "[{\"clicks\":[{\"x\":1}]}]", "[{\"clicks\":[{\"x\":1,\"y\":1,\"button\":3}]}]", "[{\"klicks\":[]}]", "[{\"text\":\"\"}]", "[{\"text\":\"a\\nb\"}]", "[{\"enter\":false}]"}) {
 			assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> play(wrong), wrong).code(), wrong);
 		}
-		String many = String.join(",", Collections.nCopies(201, "{\"look\":[0,0]}"));
+		String many = String.join(",", Collections.nCopies(501, "{\"look\":[0,0]}"));
 		assertEquals("BAD_REQUEST", assertThrows(BridgeError.class, () -> play("[" + many + "]")).code());
 		client.singleplayer = false;
 		assertEquals("MULTIPLAYER_REFUSED", assertThrows(BridgeError.class, () -> play("[{\"look\":[0,0]}]")).code());

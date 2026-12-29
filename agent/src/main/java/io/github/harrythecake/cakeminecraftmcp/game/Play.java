@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The operation play: a list of camera turns, key presses, clicks and typing at the game's own speed, one entry for each tick. */
+/** The operation play: a list of camera turns, key presses, clicks and typing at the game's own speed, one entry for each tick or at a moment of its own. */
 public final class Play {
 	/** What the game's input library needs. Main thread only, except for cancel. */
 	public interface Input {
@@ -31,11 +31,12 @@ public final class Play {
 		boolean cancel();
 	}
 
-	private static final int MOST_STEPS = 200;
+	private static final int MOST_STEPS = 500;
 	private static final int MOST_AT_ONCE = 20;
 	private static final int MOST_TYPED = 100;
 	private static final int SHIFT = 1;
 	private static final long LIMIT_MS = 20_000;
+	private static final int LONGEST_AHEAD_S = 90;
 	/** So long for one entry if the world's time stands still, as in a paused game. */
 	private static final long NO_TICK_MS = 100;
 	/** So long the next thing waits until the game has read the keys before it. Some keys, such as jumping, it never reads. */
@@ -98,6 +99,8 @@ public final class Play {
 	}
 
 	private static final class Step {
+		/** Seconds after the start time, or null for the next tick. */
+		final Double at;
 		final float[] look;
 		final List<String> keys = new ArrayList<>();
 		final List<Click> clicks = new ArrayList<>();
@@ -105,7 +108,8 @@ public final class Play {
 		final boolean enter;
 
 		Step(Map<String, Object> args) {
-			known(args, "look", "keys", "clicks", "text", "enter");
+			known(args, "at", "look", "keys", "clicks", "text", "enter");
+			at = args.get("at") == null ? null : Args.number(args, "at", null);
 			look = args.get("look") == null ? null : look(list(args, "look"));
 			for (Object key : list(args, "keys")) {
 				if (!(key instanceof String)) throw Args.bad("keys must be names of key mappings, such as key.use.");
@@ -164,9 +168,45 @@ public final class Play {
 		long lastTick = Long.MIN_VALUE;
 		long lastTime;
 
-		Run(List<?> given) {
-			for (Object one : given) steps.add(new Step(map(one, "Each step")));
+		/** The start time as System.nanoTime() tells it. */
+		final long start;
+		double lastAt;
+		boolean hasMoments;
+		long latestMs;
+
+		Run(List<?> given, Double startTime) throws InterruptedException {
+			for (Object one : given) {
+				Step step = new Step(map(one, "Each step"));
+				steps.add(step);
+				if (step.at == null) continue;
+				if (!(step.at >= lastAt)) throw Args.bad("at must be 0 or more, and never less than in a step before.");
+				lastAt = step.at;
+				hasMoments = true;
+			}
 			all = steps.size();
+			if (hasMoments && startTime == null) throw Args.bad("Steps with at need start_time, in seconds since 1970.");
+			if (!hasMoments) {
+				start = 0;
+				return;
+			}
+			double ahead = startTime + lastAt - System.currentTimeMillis() / 1000.0;
+			if (!(ahead <= LONGEST_AHEAD_S)) throw Args.bad("The last step must be at most " + LONGEST_AHEAD_S + " s from now.");
+			long before = System.currentTimeMillis();
+			long now;
+			do { // on some systems it moves on only every 16 ms, and is right only then
+				Thread.yield();
+				now = System.currentTimeMillis();
+			} while (now == before);
+			start = System.nanoTime() + (long) ((startTime * 1000 - now) * 1e6);
+		}
+
+		/** Nanoseconds since the step's moment, or less than 0 before it. */
+		private long since(double at) {
+			return System.nanoTime() - start - (long) (at * 1e9);
+		}
+
+		long limitMs() {
+			return limitMs + (hasMoments ? Math.max(0, -since(lastAt) / 1_000_000) : 0);
 		}
 
 		/** True once the game has read everything but the last keys. */
@@ -184,7 +224,14 @@ public final class Play {
 				if (steps.isEmpty()) return true;
 				Object time = names.follow(game.client(), "client.tick");
 				long tick = time == null ? 0 : ((Number) time).longValue();
-				if (tick == lastTick && now - lastTime < NO_TICK_MS) return false;
+				Double at = steps.element().at;
+				if (at != null) {
+					long late = since(at);
+					if (late < 0) return false;
+					latestMs = Math.max(latestMs, late / 1_000_000);
+				} else if (tick == lastTick && now - lastTime < NO_TICK_MS) {
+					return false;
+				}
 				lastTick = tick;
 				lastTime = now;
 				begin(steps.remove());
@@ -256,7 +303,8 @@ public final class Play {
 		if (!(given instanceof List) || ((List<?>) given).isEmpty() || ((List<?>) given).size() > MOST_STEPS) {
 			throw Args.bad("steps must be a list of 1 to " + MOST_STEPS + ".");
 		}
-		Run run = new Run((List<?>) given);
+		Run run = new Run((List<?>) given, args.get("start_time") == null ? null : Args.number(args, "start_time", null));
+		long limitMs = run.limitMs();
 		long begin = System.nanoTime();
 		boolean finished = false;
 		try {
@@ -279,6 +327,7 @@ public final class Play {
 		result.put("keys", run.pressed);
 		result.put("clicks", run.clicked);
 		result.put("seconds", Math.round((System.nanoTime() - begin) / 1e8) / 10.0);
+		if (run.hasMoments) result.put("latest_ms", run.latestMs);
 		result.put("failed", run.failed);
 		if (run.firstProblem != null) result.put("first_problem", run.firstProblem);
 		if (!finished) result.put("why", "Only " + run.played + " of " + run.all + " steps were played within " + limitMs / 1000.0 + " s.");

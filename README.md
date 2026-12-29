@@ -100,7 +100,7 @@ uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,
 - `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
-- At most two dev clients run at once, unless you add `--max-games 12` (or less) to the server's command. None starts with less than 6 GB of free memory. Without Gradle, 4 GB are enough, or less for a small game: 2.5 GB plus what its `-Xmx` lets it take. Games that are still loading count on top, each with its own size, or 3 GB if that isn't known.
+- At most two dev clients run at once, unless you add `--max-games 16` (or less) to the server's command. None starts with less than 6 GB of free memory. Without Gradle, 4 GB are enough, or less for a small game: 2.5 GB plus what its `-Xmx` lets it take. Games that are still loading count on top, each with its own size, or 3 GB if that isn't known.
 - For dev clients only. It isn't made for normal play or for servers of others.
 
 ## Tests
