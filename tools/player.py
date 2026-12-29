@@ -187,7 +187,7 @@ class Player(One):
             x = self.random.randint(-3, 3) if n % 14 > 6 else n % 14 - 3
             steps.append({'look': aim(x + 0.5, 0.5, 3.1), 'keys': ['key.use']})
         await self.play(steps)
-        self.check('has its note blocks', await self.is_block(3, self.y, 3, 'noteblock' if self.old else 'note_block'), None)
+        self.check('has its note blocks', await self.becomes(3, self.y, 3, 'noteblock' if self.old else 'note_block', 5), None)
 
     async def explosion(self) -> None:
         await self.hold('tnt', 'redstone_block', *self.blocks[:6], 'snowball')

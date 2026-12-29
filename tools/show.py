@@ -22,7 +22,7 @@ import many_games
 from many_games import COLUMNS, GB, HEIGHT, MOST, WIDTH, One, Watch, alone, guarded, in_place, place, process_of, windows_of
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
-from orchestra import PARTS, VOLUME, Orchestra
+from orchestra import FIXED, PARTS, VOLUME, Orchestra
 from player import Player, Program
 from screen_recorder import Backdrop, Recorder, raise_quietly
 from song import Song, load
@@ -133,7 +133,8 @@ async def main(profiles: list[str], wanted: int, seconds: float, seed: int, vide
         DirectStart(HOME, profile)
     many_games.SMALL |= OPTIONS
     if song:
-        many_games.OWN |= {number: {'soundCategory_master': VOLUME[part]} for number, part in enumerate(parts, 1)}
+        many_games.SMALL |= VOLUME
+        many_games.OWN |= {number: FIXED[part] for number, part in enumerate(parts, 1) if part in FIXED}
     async with Client(StdioServerParameters(command=sys.executable, args=['-m', 'cake_minecraft_mcp', '--max-games', str(MOST)])) as client:
         return await show(client, wanted, profiles, seconds, seed, video, song, parts)
 
@@ -145,7 +146,7 @@ if __name__ == '__main__':
     parser.add_argument('--seconds', type=float, default=30)
     parser.add_argument('--seed', type=int, default=random.randrange(10**6))
     parser.add_argument('--song', type=Path, default=SONG, help='see song.py; - for none')
-    parser.add_argument('--parts', default=','.join(PARTS), help='what the first game plays, the second one, and so on')
+    parser.add_argument('--parts', default=','.join(PARTS), help='one part for each game; who plays which is decided when they tune up')
     parser.add_argument('--video', type=Path, required=True)
     given = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')

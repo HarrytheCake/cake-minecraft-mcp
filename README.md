@@ -80,13 +80,13 @@ uv run --project server python -m cake_minecraft_mcp.probe path/to/profile.toml 
 
 Give two profiles to test two games at once.
 
-Many small games at once, each with a test of its own, up to twelve. [The result](docs/results/step-8.md#try-it) says what the profile needs:
+Many small games at once, each with a test of its own, up to sixteen. [The result](docs/results/step-8.md#try-it) says what the profile needs:
 
 ```
 uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,4,8,12
 ```
 
-`tools/show.py` lets them play at random instead, and records a video: [the show](docs/results/show.md).
+`tools/show.py` lets them play at random instead, then play a piece of music together with doors, pistons and note blocks, and records a video: [the show](docs/results/show.md).
 
 ## Safety
 

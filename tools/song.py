@@ -108,6 +108,42 @@ class Clock:
         return heard - wanted, heard - self.delay
 
 
+    def correct(self, late: float) -> None:
+        """The sounds came so much later than planned. Whole ticks are only a longer way; the rest means that the ticks have moved."""
+        self.delay += late
+        if self.phase is not None:
+            self.phase = (self.phase + late) % TICK
+
+
+def phrases(hits: list[tuple[float, int | None]], seconds: float) -> list[list[tuple[float, int | None]]]:
+    """Pieces of about that length, cut at the longest pauses."""
+    found, begin = [], 0
+    while hits[-1][0] - hits[begin][0] > seconds * 1.5:
+        near = [n for n in range(begin + 1, len(hits)) if abs(hits[n][0] - hits[begin][0] - seconds) < 1.5]
+        if not near:
+            break
+        end = max(near, key=lambda n: round(hits[n][0] - hits[n - 1][0], 3))
+        found.append(hits[begin:end])
+        begin = end
+    return [*found, hits[begin:]]
+
+
+def seats(parts: Sequence[str], fixed: Sequence[str], clocks: Sequence[Clock | None]) -> list[str]:
+    """Who plays what. The fixed parts stay at their places. The other parts with notes go to the games whose ticks are nearest to those of the
+    first fixed one, for a tune is hard to hear when its instruments are apart."""
+    def apart(n: int) -> float:
+        if not clocks[n] or clocks[n].phase is None or not clocks[first] or clocks[first].phase is None:
+            return TICK
+        return abs((clocks[n].phase - clocks[first].phase + TICK / 2) % TICK - TICK / 2)
+
+    first = parts.index(fixed[0]) if fixed[0] in parts else 0
+    free = sorted((n for n, part in enumerate(parts) if part not in fixed), key=apart)
+    found = list(parts)
+    for n, part in zip(free, sorted((parts[n] for n in free), key=lambda part: part not in NOTES), strict=True):
+        found[n] = part
+    return found
+
+
 def best_start(earliest: float, parts: list[tuple[list[tuple[float, int | None]], Clock]]) -> float:
     """The moment within one tick at which the games are least far from the song. Each part has its hits and its game's clock. Notes count more."""
     def wrong(start: float) -> float:

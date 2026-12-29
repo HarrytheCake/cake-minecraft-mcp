@@ -14,17 +14,18 @@ import anyio
 from many_games import guarded
 from player import SWITCH, Player, Step, aim, on_ground
 from screen_recorder import Recorder
-from song import NOTES, TESTS, WAIT, Clock, Song, best_start, hear_tests, onset
+from song import NOTES, TESTS, WAIT, Clock, Song, best_start, hear_tests, onset, phrases, seats
 
-# Which part each game plays, by its number
+# One part for each game. Bass and click are played by the games at these places; the other parts are given out in take_seats
 PARTS = ('harp', 'flute', 'bell', 'xylophone', 'bass', 'chord1', 'chord2', 'piston', 'door', 'gate', 'button', 'stone', 'glass', 'snowball', 'click', 'rocket')
-# So loud is the whole game, that the tune is heard above the rest
-VOLUME = {'harp': 0.6, 'flute': 0.5, 'bell': 0.6, 'xylophone': 0.4, 'bass': 0.3, 'chord1': 0.4, 'chord2': 0.4, 'piston': 0.3, 'door': 0.25, 'gate': 0.2, 'button': 0.3,
-          'stone': 0.3, 'glass': 0.3, 'snowball': 0.3, 'click': 0.15, 'rocket': 0.3}
+# These two would be too loud, so their games are less loud than the others and always the same ones
+FIXED = {'bass': {'soundCategory_master': 0.28}, 'click': {'soundCategory_master': 0.15}}
+VOLUME = {'soundCategory_master': 0.5, 'soundCategory_record': 1.0, 'soundCategory_block': 0.55, 'soundCategory_neutral': 0.7, 'soundCategory_player': 0.7, 'soundCategory_ambient': 0.7}
 # The block below makes the instrument: its name now, in 1.12, and what the note block calls it
 BELOW = {'harp': ('dirt', 'dirt', 'harp'), 'flute': ('clay', 'clay', 'flute'), 'bell': ('gold_block', 'gold_block', 'bell'),
          'xylophone': ('bone_block', 'bone_block', 'xylophone'), 'bass': ('oak_planks', 'planks', 'bass'),
          'chord1': ('white_wool', 'wool', 'guitar'), 'chord2': ('white_wool', 'wool', 'guitar')}
+PHRASE = 6  # seconds until a game corrects itself
 STANDS = [(x, 0, 2) for x in range(-3, 4)] + [(x, 1, 3) for x in range(-3, 4)]  # two rows, the second one behind and higher
 # The sounds of doors and pistons begin slowly and differ each time. So these games tune up with something clear that takes the same way through the game
 TUNES_WITH = {'door': 'gate', 'piston': 'lever'}
@@ -120,9 +121,21 @@ class Musician:
 class Orchestra:
     def __init__(self, players: list[Player], song: Song, recorder: Recorder, parts: tuple[str, ...] = PARTS):
         self.song, self.recorder = song, recorder
-        self.musicians = [Musician(p, part, sorted({note for _, note in song.parts[part]} - {None}))
-                          for p, part in zip(sorted(players, key=lambda p: p.number), parts, strict=False) if part in song.parts]
-        self.latest = 0
+        self.players, self.parts = sorted(players, key=lambda p: p.number), parts
+        self.musicians: list[Musician] = []
+        self.latest, self.corrected = 0, 0
+
+    async def take_seats(self) -> None:
+        """All play one note first, except for the game that stays in its menu. That tells which games tick at nearly the same time."""
+        seated = list(zip(self.players, self.parts, strict=False))
+        first = {p.number: Musician(p, 'harp', [12]) for p, part in seated if part != 'click'}
+        self.musicians = list(first.values())
+        for m in self.musicians:
+            m.player.now = 'one note together'
+        await self._all(Musician.get_ready)
+        await self.tune(self.musicians)
+        found = seats([part for _, part in seated], tuple(FIXED), [first[p.number].clock if p.number in first else None for p, _ in seated])
+        self.musicians = [Musician(p, part, sorted({note for _, note in self.song.parts[part]} - {None})) for (p, _), part in zip(seated, found, strict=True) if part in self.song.parts]
 
     async def _all(self, work: Callable[[Musician], Awaitable[None]]) -> None:
         async def one(_player: Player, m: Musician) -> None:
@@ -133,6 +146,7 @@ class Orchestra:
                 group.start_soon(guarded, m.player, one, m)
 
     async def perform(self) -> None:
+        await self.take_seats()
         for m in self.musicians:
             m.player.now = f'part {m.part}'
         await self._all(Musician.get_ready)
@@ -168,8 +182,27 @@ class Orchestra:
 
     async def _play(self, m: Musician, start: float) -> None:
         early = EARLY.get(m.part, 0)
-        steps = [{'at': round(m.clock.plan(start + at - early)[1] - start + 1, 4), **m.step(note)} for at, note in self.song.parts[m.part]]
-        self.latest = max(self.latest, await m.player.play(steps, start - 1))  # 1 s before: the first steps are earlier than their sounds
+        for hits in phrases(self.song.parts[m.part], PHRASE):
+            plan = [m.clock.plan(start + at - early) for at, _ in hits]
+            steps = [{'at': round(step - start + 1, 4), **m.step(note)} for (_, step), (_, note) in zip(plan, hits, strict=True)]
+            async with anyio.create_task_group() as both:
+                if not early:
+                    both.start_soon(self._correct, m, [start + at + off for (at, _), (off, _) in zip(hits, plan, strict=True)])
+                self.latest = max(self.latest, await m.player.play(steps, start - 1))  # 1 s before: the first steps are earlier than their sounds
+                both.cancel_scope.cancel()
+
+    async def _correct(self, m: Musician, planned: list[float]) -> None:
+        """Like a musician: listens to itself, and plays the next phrase earlier or later."""
+        await anyio.sleep(max(0, planned[-1] - m.clock.delay - 0.4 - time.time()))
+        planned = [one for one in planned if one < time.time() - 0.15]
+        if len(planned) < 4:
+            return
+        begin = planned[0] - 0.2
+        loud = self.recorder.loudness(m.player.pid, self.recorder.at(begin), self.recorder.at(time.time()))
+        late = [found / 1000 + begin - one for one in planned if (found := onset(loud, int((one - begin) * 1000) - 60, int((one - begin) * 1000) + 60)) is not None]
+        if len(late) >= 4 and abs(median(late)) > 0.01:
+            m.clock.correct(median(late))
+            self.corrected += 1
 
     async def _finale(self, m: Musician) -> None:
         if m.part != 'click':  # its world stands still behind the menu
@@ -192,4 +225,4 @@ class Orchestra:
             if size:
                 print(f'game {m.player.number:2} {m.part:8} {len(hits):3} sounds, {len(size):3} heard, loud {median(peaks):5.0f}' +
                       ('' if m.part in EARLY else f', middle {median(m.off) * 1000:+3.0f} ms, half of them within {median(size) * 1000:2.0f} ms, nine of ten within {size[len(size) * 9 // 10] * 1000:2.0f} ms'), flush=True)
-        print(f'The latest step was {self.latest} ms late.', flush=True)
+        print(f'The latest step was {self.latest} ms late. The games corrected themselves {self.corrected} times.', flush=True)

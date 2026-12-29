@@ -76,4 +76,6 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] Memory counted by each game's size, and four games started at a time
 - [x] `mc_play`: up to 200 steps, one a tick. Passed the full session on all five versions
 - [x] `tools/show.py`: twelve games, each with something else to do, on video ([result](results/show.md))
+- [x] `mc_play` with a clock: up to 500 steps, each with its own moment. Up to 16 games. Passed the full session on all five versions
+- [x] The show with sixteen games that fill the screen, and with music at the end ([result](results/show.md#sixteen-games-and-music))
 - [ ] Not pushed yet, and no fresh review yet

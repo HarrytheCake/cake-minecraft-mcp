@@ -350,7 +350,7 @@ docs/
 | Shared examples | Both sides read the same files in `protocol/` | Every change |
 | Names check | Every release from 1.12, without starting the game | Every change to names |
 | In game | One full session with every tool: `tools/full_session.py` | Each supported version before a release |
-| In many games | Up to twelve at once, each with a test of its own: `tools/many_games.py` | After changes to the launcher or to what several games share |
+| In many games | Up to sixteen at once, each with a test of its own: `tools/many_games.py` | After changes to the launcher or to what several games share |
 
 Checks that must **fail** correctly: wrong token, agent without a session, missing name, a click after the screen changed, a multiplayer connection, a frozen game, a crash during a call.
 

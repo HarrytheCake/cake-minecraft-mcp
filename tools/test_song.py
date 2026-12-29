@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import song
-from song import Clock, best_start, hear_tests, load, onset
+from song import Clock, best_start, hear_tests, load, onset, phrases, seats
 
 
 def written(tmp_path, *sections):
@@ -83,6 +83,33 @@ def test_a_clock_leaves_out_what_it_did_not_hear():
     onsets[3], onsets[5] = None, onsets[5] + 0.12
     assert Clock.of(tests, onsets).plan(200.02)[0] == pytest.approx(0, abs=0.003)
     assert Clock.of(tests, [None] * 9 + onsets[9:]) is None
+
+
+def test_a_clock_is_corrected():
+    clock = Clock(0.15, 0.02)
+    clock.correct(0.052)  # a tick later than before, and all ticks 2 ms later
+    assert (clock.delay, clock.phase) == pytest.approx((0.202, 0.022))
+    clock.correct(-0.03)
+    assert (clock.delay, clock.phase) == pytest.approx((0.172, 0.042))
+    free = Clock(0.15, None)
+    free.correct(0.03)
+    assert (free.delay, free.phase) == (pytest.approx(0.18), None)
+
+
+def test_phrases_end_where_a_pause_is():
+    hits = [(round(n * 0.2, 1), n) for n in range(100) if n % 16 != 13]
+    found = phrases(hits, 6)
+    assert [hit for one in found for hit in one] == hits and 3 <= len(found) <= 4
+    assert all(after[0][0] - before[-1][0] > 0.3 for before, after in zip(found, found[1:]))
+    assert phrases([(1.0, 2)], 6) == [[(1.0, 2)]]
+
+
+def test_the_tune_goes_to_games_that_tick_together():
+    parts = ['harp', 'flute', 'bass', 'door', 'gate', 'click']
+    clocks = [Clock(0.1, one) for one in (0.030, 0.012, 0.049, 0.001, 0.046)] + [None]
+    assert seats(parts, ('bass', 'click'), clocks) == ['gate', 'door', 'bass', 'flute', 'harp', 'click']
+    assert seats(parts, ('bass', 'click'), [None] * 6) == parts
+    assert seats(['door', 'harp'], ('bass', 'click'), clocks[:2]) == ['harp', 'door']
 
 
 def test_starts_when_it_suits_the_games_and_the_melody_most():
