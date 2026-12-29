@@ -9,7 +9,7 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 | 4 Compare with today's method | Done, [result](results/step-4.md): go on. Reviewed, findings fixed, pushed |
 | 5 `mc_use` and `mc_call` | Done, [result](results/step-5.md). Reviewed, findings fixed, pushed |
 | 6 Names check, other four versions, KubeJS | Done, [result](results/step-6.md). Reviewed, findings fixed, pushed |
-| 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. No pull request yet |
+| 7 Skill in skills-minecraft | Done on the branch `feature/game-bridge` there: tried by two fresh agents, reviewed, findings fixed, pushed. Merged into its `main` on 2026-12-29 (pull requests 16 and 17) |
 | 8 Twelve-game test | Done, [result](results/step-8.md): twelve games of 1.12.2 pass, and eight of the five versions. Reviewed, findings fixed, pushed |
 
 ## Step 4: compare with today's method
