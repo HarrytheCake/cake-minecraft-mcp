@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import anyio
@@ -80,6 +81,13 @@ async def until(condition, limit_s=15):
         while not (result := await condition()):
             await anyio.sleep(0.05)
     return result
+
+
+def test_the_client_learns_the_version(setup):
+    async def work(client):
+        project = tomllib.loads((Path(__file__).parents[1] / 'pyproject.toml').read_text('utf-8'))['project']
+        assert (client.server_info.name, client.server_info.version) == (project['name'], project['version'])
+    setup.run(work)
 
 
 def test_the_tools(setup):

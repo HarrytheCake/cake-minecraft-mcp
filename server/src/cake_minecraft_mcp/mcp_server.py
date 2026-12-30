@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -302,7 +303,8 @@ PlaySteps = Annotated[list[PlayStep], Field(min_length=1, max_length=500)]
 
 
 def create_server(games: Games) -> MCPServer:
-    server = MCPServer('cake-minecraft-mcp', instructions=INSTRUCTIONS.format(max_games=games.max_games), log_level='WARNING')
+    server = MCPServer('cake-minecraft-mcp', version=version('cake-minecraft-mcp'),
+                       instructions=INSTRUCTIONS.format(max_games=games.max_games), log_level='WARNING')
 
     @server.tool(annotations=ToolAnnotations(title='Start a dev client', read_only_hint=False, destructive_hint=False,
                                              open_world_hint=False))

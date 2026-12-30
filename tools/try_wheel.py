@@ -25,7 +25,7 @@ def main(wheel: str) -> int:
         server = subprocess.Popen(['uvx', '--from', wheel, 'cake-minecraft-mcp', '--home', folder], cwd=folder, text=True, encoding='utf-8',
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         try:
-            tools = None
+            tools = version = None
             for request in REQUESTS:
                 server.stdin.write(json.dumps(request) + '\n')
                 server.stdin.flush()
@@ -37,11 +37,15 @@ def main(wheel: str) -> int:
                     answer = json.loads(line)
                     if answer.get('id') == request['id']:
                         tools = answer['result'].get('tools')
+                        version = version or answer['result'].get('serverInfo', {}).get('version')
                         break
         finally:
             server.stdin.close()  # the server ends when its client is gone
             server.wait(30)
-    print(f'{len(tools)} tools, and the agent jar is in the package')
+    if version != Path(wheel).name.split('-')[1]:
+        print('The server names another version than its package:', version)
+        return 1
+    print(f'{version}: {len(tools)} tools, and the agent jar is in the package')
     return 0 if any(tool['name'] == 'mc_start' for tool in tools) else 1
 
 
