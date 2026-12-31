@@ -97,7 +97,8 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 
 - [x] Search, download, run folder, loader version, refused mods; tests first against a stand-in for Modrinth, then real Gradle
 - [x] In the real game: Fabric 1.20.4 and 26.1.2, NeoForge 1.21.1
-- [ ] Review and merge of the pull request
+- [x] Review and merge of the pull request (2026-12-31)
+- [x] Version 0.2.0 for the release
 - [ ] Forge from 1.20.6 on is allowed, but nobody has tried it
 - [ ] The skill `mc-game-bridge` in skills-minecraft doesn't mention `mods` yet
 

@@ -37,7 +37,7 @@ You need Windows, [uv](https://docs.astral.sh/uv/) and a mod project that starts
 1. Add the server. This downloads the [release](https://github.com/HarrytheCake/cake-minecraft-mcp/releases), with the agent jar in it:
 
 ```
-claude mcp add --scope user cake-minecraft-mcp -- uvx --from https://github.com/HarrytheCake/cake-minecraft-mcp/releases/download/v0.1.0/cake_minecraft_mcp-0.1.0-py3-none-any.whl cake-minecraft-mcp
+claude mcp add --scope user cake-minecraft-mcp -- uvx --from https://github.com/HarrytheCake/cake-minecraft-mcp/releases/download/v0.2.0/cake_minecraft_mcp-0.2.0-py3-none-any.whl cake-minecraft-mcp
 ```
 
 2. Copy [profiles/example.toml](profiles/example.toml) to `.cake-minecraft-mcp/profiles/<name>.toml` in your user folder and change it for your project.
