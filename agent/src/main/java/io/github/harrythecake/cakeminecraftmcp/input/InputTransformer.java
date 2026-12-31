@@ -50,6 +50,11 @@ public final class InputTransformer implements ClassFileTransformer {
 		change(KEYBOARD, "next()", "getEventKey()", "getEventCharacter()", "getEventKeyState()", "isRepeatEvent()", "isKeyDown(I)");
 		change(SDL_MOUSE, "SDL_SetWindowRelativeMouseMode(JZ)", "SDL_WarpMouseInWindow(JFF)");
 		change("org/lwjgl/sdl/SDLKeyboard", "SDL_GetKeyboardState()", "SDL_GetModState()");
+		change("net/minecraft/client/renderer/EntityRenderer", "getMouseOver(F)"); // trial: FastBuilder
+		if (Tempo.isOn()) { // trial
+			change("net/minecraft/server/MinecraftServer", "getCurrentTimeMillis()", "tick()");
+			change("net/minecraft/client/Minecraft", "getSystemTime()", "runTick()");
+		}
 		if (hooks.quietStart) {
 			change(GLFW, "nglfwCreateWindow(IIJJJ)"); // both variants of glfwCreateWindow end here
 			change(SDL_VIDEO, "nSDL_CreateWindow(JIIJ)", "SDL_CreateWindowWithProperties(I)");
@@ -265,6 +270,7 @@ public final class InputTransformer implements ClassFileTransformer {
 				visitIntInsn(Opcodes.BIPUSH, i + 1);
 				visitVarInsn(args[i].getOpcode(Opcodes.ILOAD), slot);
 				if (args[i] == Type.LONG_TYPE) box("java/lang/Long", "(J)Ljava/lang/Long;");
+				if (args[i] == Type.FLOAT_TYPE) box("java/lang/Float", "(F)Ljava/lang/Float;");
 				if (args[i] == Type.INT_TYPE) box("java/lang/Integer", "(I)Ljava/lang/Integer;");
 				visitInsn(Opcodes.AASTORE);
 				slot += args[i].getSize();

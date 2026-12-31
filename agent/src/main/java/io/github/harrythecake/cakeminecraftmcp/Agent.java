@@ -124,6 +124,8 @@ public final class Agent {
 		Clicker clicker = Clicker.of(hooks);
 		Screens screens = new Screens(game);
 		new GameOperations(game, screens).addTo(operations);
+		io.github.harrythecake.cakeminecraftmcp.input.FastBuilder.addTo(operations, game); // trial
+		io.github.harrythecake.cakeminecraftmcp.input.MapScreen.addTo(operations, game); // trial
 		new Call(game, session.allowedCalls).addTo(operations);
 		ClickOperations clicks = new ClickOperations(game, clicker, screens);
 		clicks.addTo(operations);

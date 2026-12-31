@@ -276,7 +276,7 @@ Ticks = Annotated[int, Field(ge=0, le=1200)]
 Position = Annotated[int, Field(ge=0)]
 Limit = Annotated[float, Field(ge=0, le=300)]
 Size = Annotated[int, Field(ge=16, le=4096)]
-Copy = Annotated[int, Field(ge=0, le=99)]
+Copy = Annotated[int, Field(ge=0, le=199)]
 Notches = Annotated[int, Field(ge=1, le=100)]
 Mods = Annotated[list[str], Field(max_length=50)]
 Hold = Annotated[int, Field(ge=0, le=200)]
@@ -501,6 +501,11 @@ def create_server(games: Games) -> MCPServer:
         given = [step.model_dump() for step in steps]
         return await answer(lambda cancel: games.use(game, lambda g: actions.play(g, given, start_time, cancel), cancel))
 
+    @server.tool()
+    async def mc_raw(operation: str, arguments: dict[str, Any] = {}, limit_s: float = 60, game: str | None = None) -> dict[str, Any]:
+        """THROWAWAY TRIAL: one operation of the agent."""
+        return await answer(lambda cancel: games.use(game, lambda g: g._ask(operation, arguments, limit_s), cancel))
+
     @server.tool(annotations=ToolAnnotations(title="Call a mod's code", read_only_hint=False, destructive_hint=True, open_world_hint=False))
     async def mc_call(method: str | None = None, field: str | None = None, class_name: str | None = None, args: list[Any] = [],
                       static_field: str | None = None, block_entity: Block | None = None,
@@ -568,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='python -m cake_minecraft_mcp', description='MCP server for Minecraft dev clients')
     parser.add_argument('--home', type=Path, default=HOME, help='folder with profiles and sessions')
     parser.add_argument('--agent', type=Path, default=AGENT, help='the agent jar')
-    parser.add_argument('--max-games', type=int, default=2, choices=range(2, 17), metavar='2-16',
+    parser.add_argument('--max-games', type=int, default=2, choices=range(2, 33), metavar='2-32',
                         help='how many games may run at once; above 2, no other tool can start one meanwhile')
     args = parser.parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)

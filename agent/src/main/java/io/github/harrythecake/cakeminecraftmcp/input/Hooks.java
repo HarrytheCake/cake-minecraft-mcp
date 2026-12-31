@@ -184,6 +184,19 @@ public final class Hooks implements Function<Object[], Object> {
 	public Object apply(Object[] call) {
 		try {
 			switch ((String) call[0]) {
+				case "getCurrentTimeMillis": // trial
+					return Tempo.server();
+				case "getSystemTime": // trial
+					return Tempo.client();
+				case "runTick": // trial
+					Tempo.clientTicked();
+					return null;
+				case "tick": // trial
+					Tempo.ticked();
+					return null;
+				case "getMouseOver": // trial
+					MapScreen.sees((Float) call[1]);
+					return FastBuilder.looks((Float) call[1]) ? Boolean.TRUE : null;
 				case "glfwSetCursorPosCallback":
 				case "glfwSetMouseButtonCallback":
 				case "glfwSetScrollCallback":
