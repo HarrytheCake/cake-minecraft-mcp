@@ -63,6 +63,12 @@ if mode in ('crash_loading', 'crash_loading_silent', 'jvm_crash'):  # before the
 if mode == 'crash_window':  # the loader shows the crash in a window and waits for a click
     crash()
     time.sleep(60)
+if mode.startswith('mods_refused'):  # Fabric says it and waits in a window, or ends
+    print('[main/ERROR] (FabricLoader) Incompatible mods found!\n\nnet.fabricmc.loader.impl.FormattedException: Some of your mods are '
+          'incompatible!\n\t - Install mezz_config, any version.\n\tat a.b.C(D.java:1)', flush=True)
+    time.sleep(60 if mode == 'mods_refused' else 0)
+    crash(False)
+    sys.exit(1)
 if mode == 'closed_loading':
     sys.exit(0)
 if mode == 'slow_start':

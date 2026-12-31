@@ -146,7 +146,7 @@ Every tool except `mc_start` takes an optional `game` id. It can be left out whi
 
 | Tool | Input | Result |
 |---|---|---|
-| `mc_start` | profile name, `open_world` for a copy of the profile's template world, optional extra JVM arguments the profile allows, `without_gradle`, number of a `copy` | Game id, ready state, Minecraft version, loader, loaded mods, support level, run folder |
+| `mc_start` | profile name, `open_world` for a copy of the profile's template world, optional extra JVM arguments the profile allows, `without_gradle`, number of a `copy`, `mods` to add for this start | Game id, ready state, Minecraft version, loader, loaded mods, support level, run folder, what was added |
 | `mc_stop` | – | Whether the game closed cleanly or had to be ended |
 | `mc_status` | – (without `game`: a list of all games) | `not_running`, `starting`, `title`, `menu`, `loading_world`, `in_world`, `not_responding` or `crashed`; current screen; support level; tools that don't work here |
 | `mc_command` | command, ticks to wait (default 10) | Chat lines seen in that time |
@@ -230,6 +230,7 @@ start_timeout_s = 900
 quiet_start = true     # new windows open behind the author's and don't take the focus
 ignore_input = false   # true: only the bridge's clicks count, not the real mouse and keyboard
 allow_other_worlds = false  # true: commands and clicks also work in the author's own worlds
+allow_mods = false     # true: an agent may add mods from Modrinth for one start
 ```
 
 An agent can only start commands from a profile. It can't pass its own command.
@@ -248,6 +249,21 @@ Loom 1.19.3 (Fabric) and ModDevGradle 2.0.151 (NeoForge) both build their run ta
 The token stays out of the command line, where other programs could read it. Only the folder path is passed.
 
 **Without Gradle.** When a game that Gradle started ends normally, the launcher keeps the parts of its Java command in `~/.cake-minecraft-mcp/commands/<profile>.json`. `without_gradle` starts the game again from that. Nothing is compiled, so it's for scripts, data packs and more copies. If something the command needs is gone, or the profile means another project or version now, the start is refused and says to start normally once.
+
+### Mods for one start
+
+The author agreed to this on 2026-12-30. `mods` of `mc_start` names mods on Modrinth. Results: [mods](results/mods.md).
+
+1. **Look up.** Each named mod gets its newest build for the profile's Minecraft version and loader, a release before a beta. From there on, every *required* dependency is followed. A library gets the version a mod asks for, the newest if two ask, else its newest build. Naming a library itself overrules that.
+2. **Download** into `~/.cake-minecraft-mcp/mods/`, checked against Modrinth's SHA-512. A kept file is checked again before each use.
+3. **Add** them to the run folder's `mods` once the folder is reserved, so also in a `copy`. `cake-minecraft-mcp-mods.json` lists them. When the game has ended, those are removed whose content is still ours; after a killed server, the next start does it. A mod the author has there under the same ID or file name wins.
+4. **Loader version.** With `allow_mods`, the server reads what all jars in the folder ask for, also jars inside jars, and takes the lowest version that exists and suits all.
+   - Fabric: the init script replaces an older `fabric-loader` wherever Gradle resolves it.
+   - NeoForge: its plugin patches the game with a version it gets before any dependency is resolved, so replacing the dependency would mix two versions. The init script changes the project's version *property* in memory instead: one with "neo" in its name and an older version of the same line. If the project then still asks for the old one, the build stops with `LOADER_TOO_OLD`.
+   - Without Gradle the recorded class path decides, so a start with a too old loader is refused. A command recorded with the newer loader keeps it until the next normal start.
+5. **Refused mods.** Fabric shows what's missing in a window and waits, which used to look like a slow start. The launcher finds the loader's message in the log and ends the start with `MODS_REFUSED`.
+
+Forge before 1.20.6 and NeoForge on 1.20.1 give their mods other names inside than a dev client has, so `mods` is refused there. Fabric translates them while loading. CurseForge isn't supported: its service needs a key.
 
 ### Stopping
 
@@ -300,6 +316,7 @@ When unsure, start with a script. Any agent can run it without setup, and an MCP
 - **Singleplayer only.** On a multiplayer connection every action except status and stop is refused. If the bridge can't tell, it also refuses. The menus work, but the screens that lead onto a server (server list, direct connection, adding a server) can only be closed. A mod's own way onto a server isn't recognised; there, only the status and stopping the game are left. Each click and text of `mc_play` is checked by itself, because the one before may have opened such a screen.
 - **Worlds.** It replaces or deletes only the world copy it made, which carries a marker file. Without the marker it stops. Commands are allowed in the copy, also if the template has cheats off. Commands, keys and clicks are refused in any other world and on the screens that list, edit or create worlds or ask about one (`OTHER_WORLD`). Only the profile can lift that, with `allow_other_worlds = true`. Looking, closing a screen and stopping always work.
 - **Java calls** reach only classes that the profile lists.
+- **Mods from Modrinth** only if the profile says `allow_mods = true`; an agent can't change that. A mod can do whatever the author's own programs can.
 - **JVM arguments** must begin like an entry of the profile. Four are always refused, because Java would run a command or read more arguments from a file: `OnError`, `OnOutOfMemoryError`, `Flags` and `VMOptionsFile`.
 - **The mouse stays free (proposal).** While the bridge is on, the game doesn't capture the mouse. A profile can turn that back on for playing by hand.
 - A mod's own code still runs with the author's normal permissions. The bridge isn't a sandbox.

@@ -91,6 +91,16 @@ What is done, and what comes next. Whoever continues starts here, then reads the
 - [x] 9e Full session on the five versions from before again, because the agent changed
 - [x] 9f Fresh review, fixes ([list](results/step-9.md#what-the-review-found)), all twenty sessions again, push. The skill's branch `game-bridge-play` in skills-minecraft names these versions and goes out right after this
 
+## Mods for one start
+
+`mc_start` adds mods from Modrinth with their libraries, and a newer loader if they need one ([design](DESIGN.md#mods-for-one-start), [result](results/mods.md)).
+
+- [x] Search, download, run folder, loader version, refused mods; tests first against a stand-in for Modrinth, then real Gradle
+- [x] In the real game: Fabric 1.20.4 and 26.1.2, NeoForge 1.21.1
+- [ ] Review and merge of the pull request
+- [ ] Forge from 1.20.6 on is allowed, but nobody has tried it
+- [ ] The skill `mc-game-bridge` in skills-minecraft doesn't mention `mods` yet
+
 ## Release without a build
 
 So that a newcomer needs no clone, no JDK 21 and no build ([mc-first-mod](https://github.com/HarrytheCake/skills-minecraft/blob/main/skills/beta/mc-first-mod/SKILL.md) in skills-minecraft).

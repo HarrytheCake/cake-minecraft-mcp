@@ -25,6 +25,7 @@ class Profile:
     quiet_start: bool = True
     ignore_input: bool = False
     allow_other_worlds: bool = False  # by the profile alone: an agent must not lift this limit
+    allow_mods: bool = False  # an agent may add mods from Modrinth: they are programs, so by the profile alone, too
     world: Path | None = None
     allowed_jvm_args: tuple[str, ...] = ()
     allowed_calls: tuple[str, ...] = ()  # packages or classes; by the profile alone, too
@@ -110,7 +111,7 @@ def list_profiles(folder: Path) -> list[dict]:
     for name in _files(folder):
         try:
             profile = load_by_name(folder, name)
-            found.append({'name': name, 'minecraft': profile.mc_version, 'loader': profile.loader})
+            found.append({'name': name, 'minecraft': profile.mc_version, 'loader': profile.loader} | ({'allow_mods': True} if profile.allow_mods else {}))
         except BridgeError as e:
             found.append({'name': name, 'problem': str(e)})
     return found

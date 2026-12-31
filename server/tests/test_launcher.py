@@ -15,9 +15,11 @@ from cake_minecraft_mcp import mcp_server
 from cake_minecraft_mcp.client import BridgeError
 from cake_minecraft_mcp.game import GameHandle
 from cake_minecraft_mcp.launcher import Launcher
+from cake_minecraft_mcp.modrinth import Modrinth
 from cake_minecraft_mcp.system import end_process, process_started_ms
 from cake_minecraft_mcp.profile import Profile
 from cake_minecraft_mcp.worldcopy import MARKER, WORLD
+from fake_modrinth import FakeModrinth, jar
 
 FAKE = Path(__file__).with_name('fake_game.py')
 
@@ -592,9 +594,9 @@ def test_the_lock_names_the_slots_from_the_beginning(setup, monkeypatch):
     launcher, profile = setup()
     locked, run = [], Launcher._run
 
-    def look(self, profile, command, extra, lock, slots, copying):
+    def look(self, profile, command, extra, lock, *more):
         locked.extend(json.loads(lock.read_text())['slots'])
-        return run(self, profile, command, extra, lock, slots, copying)
+        return run(self, profile, command, extra, lock, *more)
     monkeypatch.setattr(Launcher, '_run', look)
     launcher.start(profile)
     assert sorted(Path(p).name for p in locked) == slots(setup.root)
@@ -840,3 +842,101 @@ def test_a_busy_game_does_not_keep_its_window_in_front(setup, monkeypatch):
     count = len(calls)
     time.sleep(0.3)
     assert len(calls) == count, 'still moves windows after the start'
+
+
+@pytest.fixture
+def with_mods(setup):
+    """make(mode): a launcher, a profile that allows mods, and the stand-in for Modrinth."""
+    def make(mode=''):
+        launcher, profile = setup(mode)
+        web = FakeModrinth()
+        web.add('library', '2', content=jar('library', needs='>=0.19'))
+        web.add('mod', '1', ['library'])
+        launcher.modrinth = Modrinth(setup.root / 'kept', web.read)
+        return launcher, replace(profile, allow_mods=True), web
+    return make
+
+
+def mods_in(run_dir):
+    return sorted(path.name for path in (run_dir / 'mods').iterdir()) if (run_dir / 'mods').exists() else []
+
+
+def test_mods_are_there_for_one_start(with_mods):
+    launcher, profile, _ = with_mods()
+    (profile.run_dir / 'mods').mkdir(parents=True)
+    (profile.run_dir / 'mods/mine.jar').write_bytes(b'')
+    game = launcher.start(profile, mods=['mod'])
+    assert mods_in(profile.run_dir) == ['library-2.jar', 'mine.jar', 'mod-1.jar']
+    assert game.added == {'mods': [{'mod': 'mod', 'version': '1'}, {'mod': 'library', 'version': '2', 'needed_by': 'mod'}],
+                          'loader': {'name': 'fabricloader', 'at_least': '0.19.3', 'needed_by': 'library-2.jar'}}
+    seen = json.loads((game.folder / 'seen.json').read_text())['env']
+    assert json.loads(seen['CAKE_MINECRAFT_MCP_LOADER'])['at_least'] == '0.19.3'
+    game.stop()
+    assert mods_in(profile.run_dir) == ['mine.jar']
+    game = launcher.start(profile)
+    assert game.added == {} and json.loads((game.folder / 'seen.json').read_text())['env'].get('CAKE_MINECRAFT_MCP_LOADER', '') == ''
+
+
+def test_a_copy_has_mods_of_its_own(with_mods, setup):
+    launcher, profile, _ = with_mods()
+    launcher.start(profile).stop()
+    game = launcher.start(profile, copy=1, mods=['library'])
+    assert mods_in(game.profile.run_dir) == ['library-2.jar'] and mods_in(profile.run_dir) == []
+    game.stop()
+    assert mods_in(game.profile.run_dir) == []
+
+
+def test_a_recorded_start_with_an_old_loader(with_mods, setup):
+    launcher, profile, _ = with_mods()
+    launcher.start(profile).stop()
+    record = setup.root / 'home/commands/fake.json'
+    old = setup.root / 'fabric-loader-0.18.6.jar'
+    old.write_bytes(b'')
+    data = json.loads(record.read_text(encoding='utf-8'))
+    record.write_text(json.dumps(data | {'class_path': data['class_path'] + os.pathsep + str(old)}), encoding='utf-8')
+    error = code(lambda: launcher.start(profile, without_gradle=True, mods=['mod']))
+    assert error.code == 'LOADER_TOO_OLD' and 'fabricloader 0.19.3 or newer, and this start has 0.18.6' in error.message
+    assert mods_in(profile.run_dir) == [] and slots(setup.root) == [] and not list((setup.root / 'home/locks').iterdir())
+
+
+def test_mods_only_where_the_author_allows_them(setup):
+    launcher, profile = setup()
+    error = code(lambda: launcher.start(profile, mods=['mod']))
+    assert error.code == 'MODS_NOT_ALLOWED' and 'allow_mods = true' in error.message
+    error = code(lambda: launcher.start(replace(profile, allow_mods=True, mc_version='1.20.1', loader='forge'), mods=['mod']))
+    assert error.code == 'MODS_NOT_ON_THIS_VERSION'
+    assert not (setup.root / 'home/sessions').exists()
+
+
+@pytest.mark.parametrize('mode', ['mods_refused', 'mods_refused_at_once'])
+def test_the_loader_refuses_mods(with_mods, setup, mode):
+    launcher, profile, _ = with_mods(mode)
+    begin = time.monotonic()
+    error = code(lambda: launcher.start(profile, mods=['mod']))
+    assert error.code == 'MODS_REFUSED' and error.message.endswith('The loader says:\n- Install mezz_config, any version.'), error
+    assert time.monotonic() - begin < 15
+    assert mods_in(profile.run_dir) == [] and slots(setup.root) == []
+
+
+def test_a_refusal_names_what_modrinth_does_not_have(with_mods):
+    launcher, profile, web = with_mods('mods_refused')
+    web.add('other', '1', ['curse-only.jar'])
+    error = code(lambda: launcher.start(profile, mods=['other']))
+    assert error.message.endswith('Not found on Modrinth: curse-only.jar, which other needs. It is not on Modrinth.')
+
+
+def test_a_wrong_mod_starts_nothing(with_mods, setup):
+    launcher, profile, web = with_mods()
+    assert code(lambda: launcher.start(profile, mods=['nothing'])).code == 'MOD_NOT_FOUND'
+    web.offline = True
+    assert code(lambda: launcher.start(profile, mods=['mod'])).code == 'MODRINTH_NOT_REACHED'
+    assert not (setup.root / 'home/sessions').exists() and slots(setup.root) == []
+
+
+def test_mods_of_a_killed_server_go_at_the_next_start(with_mods):
+    launcher, profile, _ = with_mods()
+    from cake_minecraft_mcp.modsfolder import install
+    found = launcher.modrinth.find(['mod'], '1.20.4', 'fabric', threading.Event())
+    install(profile.run_dir, found.files, launcher.modrinth.fetch(found.files, threading.Event()), 'fabric')
+    launcher.start(profile)
+    assert mods_in(profile.run_dir) == []
