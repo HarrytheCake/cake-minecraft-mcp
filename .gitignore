@@ -23,3 +23,7 @@ profiles/*.toml
 # editors
 .idea/
 .vscode/
+
+# the trial mods: compiled classes, and argument files for javac, which hold local paths
+/trial-*/classes*/
+/trial-*/args*.txt

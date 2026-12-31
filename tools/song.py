@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean, median
 
-NOTES = ('harp', 'flute', 'bell', 'xylophone', 'bass', 'chord1', 'chord2')
+NOTES = ('harp', 'flute', 'bell', 'xylophone', 'bass', 'chord1', 'chord2', 'kick', 'snare', 'hat')
 SOUNDS = ('piston', 'door', 'gate', 'button', 'stone', 'glass', 'snowball', 'click', 'rocket')
 PLACES = 14  # note blocks within reach of a player
-TICK = 0.05
+TICK = 1 / float(os.environ.get('CAKE_TICKS_A_SECOND', 20))  # trial
 TESTS = [n * 0.6 + (n * 5 % 12) * TICK / 12 for n in range(12)]  # seconds; together they meet a tick at every part of it. A button clicks again after 1 s
 WAIT = 0.45  # no sound comes later than this
 SEEN = 0.02  # a sound within this of the others' time is no mistake

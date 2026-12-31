@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "id": "cushion_trial", "version": "0.0.0", "name": "Cushion trial", "license": "Apache-2.0", "mixins": ["cushion_trial.mixins.json"]}
