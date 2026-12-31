@@ -14,6 +14,8 @@ from .client import BridgeError
 from .direct import DirectStart, about, copy_run_folder, in_copy, record_path
 from .files import remove, write_whole
 from .game import GameHandle, crash_error
+from .modrinth import Found, Modrinth
+from .modsfolder import LOADERS, clean, install, loader_needed, numbers, takes_release_jars
 from .profile import Profile
 from .runfolder import prepare_run_folder
 from .session import create_session, read_answer
@@ -29,6 +31,7 @@ MIN_FREE_WITHOUT_GRADLE_GB = 4
 LOADING_GB = 3  # what a game that is still loading will take soon
 KEPT_FREE_GB = 2.5  # for the author's programs, when a game's own need is known
 WINDOW_WATCH_S = 0.02  # how long a new window may cover the author's
+REFUSED_CHECK_S = 1  # how often the log is searched for mods that don't fit
 CRASH_WINDOW_S = 5  # some loaders show a crash in a window instead of ending the game
 WORLD_WAIT_S = 20  # the title may show for a moment before the world loads; a question to the player stays
 
@@ -58,6 +61,27 @@ def check_jvm_args(profile: Profile, args: Sequence[str]) -> None:
                                                  f'{allowed}. Only the author can change `allowed_jvm_args` in the profile.')
 
 
+def check_mods(profile: Profile, mods: Sequence[str]) -> None:
+    if mods and not profile.allow_mods:
+        raise BridgeError('MODS_NOT_ALLOWED', f'The profile {profile.name} doesn\'t allow mods from Modrinth. Only the author can change that, '
+                                              f'with `allow_mods = true` in the profile.')
+    if mods and not takes_release_jars(profile.mc_version, profile.loader):
+        raise BridgeError('MODS_NOT_ON_THIS_VERSION', f'A dev client of Minecraft {profile.mc_version} on {profile.loader} can\'t load mods as '
+                                                      f'they are released: the names inside differ. Add them to the project\'s own build.')
+
+
+def loader_too_old(needed: dict, has: str, what_to_do: str) -> BridgeError:
+    return BridgeError('LOADER_TOO_OLD', f'{needed["needed_by"]} needs {needed["name"]} {needed["at_least"]} or newer, and this start has {has}. '
+                                         f'{what_to_do}')
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding='utf-8')
+    except OSError:
+        return ''
+
+
 @contextmanager
 def quiet_windows(game: GameHandle):
     """The agent only keeps the focus away from new windows. In a thread: a loading game may take seconds to answer."""
@@ -80,11 +104,12 @@ class Launcher:
     """Its methods may be called from several threads."""
 
     def __init__(self, agent_jar: Path, home: Path, slot_bases: tuple[Path, Path] | None = None, stop_limit_s: float = 20,
-                 save_limit_s: float = 60, max_games: int = 2):
+                 save_limit_s: float = 60, max_games: int = 2, modrinth: Modrinth | None = None):
         self.agent_jar = Path(agent_jar).resolve()
         self.home = Path(home)
         self.games: list[GameHandle] = []
         self.max_games = max_games
+        self.modrinth = modrinth or Modrinth(self.home / 'mods')
         self._slot_bases = slot_bases
         self._shared_slots = SharedSlots(slot_bases, max_games) if max_games > 2 else None
         self._stop_limit_s = stop_limit_s
@@ -95,11 +120,12 @@ class Launcher:
 
     def start(self, profile: Profile, cancel: threading.Event | None = None,
               created: Callable[[GameHandle], None] = lambda game: None, *, open_world: bool = False,
-              jvm_args: Sequence[str] = (), without_gradle: bool = False, copy: int = 0) -> GameHandle:
+              jvm_args: Sequence[str] = (), without_gradle: bool = False, copy: int = 0, mods: Sequence[str] = ()) -> GameHandle:
         """Starts the game and returns once it shows a screen, or when the time is up if it can't tell whether it does.
 
         `created` gets it as soon as it has an ID. With `open_world` it returns once a copy of the template world is open.
         `without_gradle` uses the last normal start's Java command, so nothing is compiled. `copy` does that in a run folder of its own.
+        `mods` are added for this start, with the libraries they need.
         """
         check_jvm_args(profile, jvm_args)
         quick_play = open_world and has_quick_play(profile.mc_version)
@@ -107,12 +133,15 @@ class Launcher:
             raise BridgeError('NO_AGENT', f'{self.agent_jar.name} is missing. Build it with: gradlew :agent:shadowJar')
         if not profile.project.is_dir():
             raise BridgeError('BAD_PROFILE', f'{profile.name}: the project folder does not exist.')
+        check_mods(profile, mods)
         original = profile
         direct = DirectStart(self.home, profile) if without_gradle or copy else None
         profile = in_copy(self.home, profile, copy)
         command = direct or self._command(profile)
         cancel = cancel or threading.Event()
         extra = {'jvm_args': list(jvm_args), 'args': ['--quickPlaySingleplayer', WORLD] if quick_play else []}
+        found = self.modrinth.find(mods, profile.mc_version, profile.loader, cancel) if mods else None
+        jars = self.modrinth.fetch(found.files, cancel) if found else []
         self.tidy()
         with self._preparing:
             size = direct.size_gb(jvm_args) if direct else None
@@ -123,18 +152,24 @@ class Launcher:
         try:
             try:
                 copy_run_folder(original, profile.run_dir, cancel)
+                clean(profile.run_dir)  # a server that was killed left them
+                added = self._add_mods(profile, found, jars, cancel, direct)
             except BaseException as e:
+                self._clean(profile.run_dir)
                 slots.release()
                 remove(lock)
                 if isinstance(e, OSError):  # shutil.Error too
-                    raise BridgeError('RUN_FOLDER_NOT_COPIED', f'{original.run_dir} could not be copied: {str(e)[:500]}') from None
+                    raise BridgeError('RUN_FOLDER_NOT_READY', f'{profile.run_dir} could not be prepared: {str(e)[:500]}') from None
                 raise
-            game = self._run(profile, command, extra, lock, slots, cancel if open_world else None)
+            game = self._run(profile, command, extra, lock, slots, cancel if open_world else None, added.get('loader'))
+            game.added = added
             try:
                 game.cancel = cancel
                 created(game)
                 with quiet_windows(game):
                     self._wait_until_ready(game, open_world, quick_play)
+                if was := read_text(game.folder / 'loader_was'):
+                    added['loader']['instead_of'] = was
                 game.phase = 'running'
             except BaseException as e:  # also Ctrl+C while the game is loading
                 if isinstance(e, BridgeError) and e.code == 'NOT_OUR_GAME':
@@ -152,6 +187,32 @@ class Launcher:
                 self._loading -= takes
         self.games.append(game)
         return game
+
+    def _add_mods(self, profile: Profile, found: Found | None, jars: list[Path], cancel: threading.Event, direct: DirectStart | None) -> dict:
+        """Puts them into the run folder and finds out which loader version all mods there need."""
+        if not profile.allow_mods:
+            return {}
+        added = {}
+        if found:
+            already = install(profile.run_dir, found.files, jars, profile.loader)
+            names = {entry['mod'] for entry in already}
+            added['mods'] = [{'mod': file.mod, 'version': file.version} | ({'needed_by': file.needed_by} if file.needed_by else {})
+                             for file in found.files if file.mod not in names]
+            added |= {'already_there': already} if already else {}
+            added |= {'missing': found.missing} if found.missing else {}
+        if needed := loader_needed(profile.run_dir, profile.loader, lambda url: self.modrinth.read(url, cancel)):
+            added['loader'] = needed
+            has = direct and direct.loader_version(LOADERS[profile.loader][1])
+            if has and numbers(has) < numbers(needed['at_least']):
+                raise loader_too_old(needed, has, 'Start normally once with the same mods, then this works too.')
+        return added
+
+    @staticmethod
+    def _clean(run_dir: Path) -> None:
+        try:
+            clean(run_dir)
+        except OSError:
+            pass  # the next start in this run folder tries again
 
     def tidy(self) -> None:
         """Frees what belongs to games that have ended, for example because the author closed the window."""
@@ -198,8 +259,8 @@ class Launcher:
             raise
 
     def _run(self, profile: Profile, command: list[str] | DirectStart, extra: dict, lock: Path, slots: Slots,
-             copying: threading.Event | None) -> GameHandle:
-        """`copying` cancels the copy of the template world; without it, there is none."""
+             copying: threading.Event | None, loader: dict | None = None) -> GameHandle:
+        """`copying` cancels the copy of the template world; without it, there is none. `loader` is the version that mods need."""
         log = None
         try:
             prepare_run_folder(profile.run_dir)
@@ -212,7 +273,7 @@ class Launcher:
                 env, cwd = command.environment(profile.run_dir), profile.run_dir
                 command = command.command(profile.run_dir, f'-javaagent:{self.agent_jar}={folder.resolve()}', **extra)
             else:
-                env, cwd = self._environment(profile, folder, extra), profile.project
+                env, cwd = self._environment(profile, folder, extra, loader), profile.project
             try:
                 build = start_in_own_console(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             except FileNotFoundError:
@@ -220,6 +281,7 @@ class Launcher:
         except BaseException:
             if log:
                 log.close()
+            self._clean(profile.run_dir)
             slots.release()
             remove(lock)
             raise
@@ -267,7 +329,7 @@ class Launcher:
         except ValueError as e:
             raise BridgeError('BAD_PROFILE', f'{profile.name}: {e}.') from None
 
-    def _environment(self, profile: Profile, folder: Path, extra: dict) -> dict[str, str]:
+    def _environment(self, profile: Profile, folder: Path, extra: dict, loader: dict | None) -> dict[str, str]:
         return dict(os.environ) | {
             'JAVA_HOME': str(profile.gradle_java),
             'CAKE_MINECRAFT_MCP_TASK': profile.task,
@@ -276,6 +338,7 @@ class Launcher:
             'CAKE_MINECRAFT_MCP_RUN': json.dumps(extra),
             'CAKE_MINECRAFT_MCP_RECORD': str(record_path(self.home, profile).resolve()),
             'CAKE_MINECRAFT_MCP_RUN_DIR': str(profile.run_dir),
+            'CAKE_MINECRAFT_MCP_LOADER': json.dumps(loader) if loader else '',
             'CAKE_MINECRAFT_MCP_ABOUT': json.dumps(about(profile)),
         }
 
@@ -375,7 +438,7 @@ class Launcher:
         self._note(game)
         waits_at, waits_since = None, 0.0  # the screen that shows instead of the world
         limit_s = game.profile.start_timeout_s
-        end, crashed_at = time.monotonic() + limit_s, None
+        end, crashed_at, look_at = time.monotonic() + limit_s, None, 0.0
         while time.monotonic() < end:
             if game.cancel.is_set():
                 raise BridgeError('START_CANCELLED', f'The start of {game.game_id} was cancelled.')
@@ -392,7 +455,11 @@ class Launcher:
                     self._note(game, game=game.identity)
             if not game.running() and (game.pid or game._build.poll() is not None):
                 game.finish()
-                raise game.early_end_error()
+                raise self._loader_too_old(game) or game.early_end_error()
+            if time.monotonic() >= look_at:
+                look_at = time.monotonic() + REFUSED_CHECK_S
+                if refused := game.refused_mods():
+                    raise refused
             if report := game.crash_report():
                 crashed_at = crashed_at or time.monotonic()
                 if time.monotonic() - crashed_at > CRASH_WINDOW_S:
@@ -414,6 +481,12 @@ class Launcher:
             game.cancel.wait(0.25)
         if not game.state_unknown:
             raise BridgeError('START_TIMEOUT', f'The game showed no screen within {limit_s:g} s.')
+
+    @staticmethod
+    def _loader_too_old(game: GameHandle) -> BridgeError | None:
+        """The init script ended the build because it couldn't give the project a newer loader."""
+        old = read_text(game.folder / 'loader_too_old')
+        return loader_too_old(game.added['loader'], old, 'The bridge can\'t change it in this project, so the author has to.') if old else None
 
     @staticmethod
     def _status_if_any(game: GameHandle) -> dict:

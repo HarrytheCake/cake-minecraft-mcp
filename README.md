@@ -71,6 +71,16 @@ Other MCP clients need the same command, from `uvx` on.
 
 **Several games of one project.** After one normal start and stop, `mc_start` can start copies without Gradle. Each has a run folder of its own in `~/.cake-minecraft-mcp/copies/`, with your mods, settings and scripts.
 
+**More mods for one start.** To try your mod together with others, name them: `mc_start` with `mods = ["jei", "sodium"]`. The names are the last part of a mod's address on Modrinth.
+
+- Each gets its newest build for your Minecraft version and loader, or the one you name, as in `jei@19.76.1.484`. Every library it needs comes along.
+- They are in the run folder's `mods` for this start only. Mods you put there yourself stay, and count instead of a second copy.
+- If they need a newer Fabric Loader or NeoForge than your project has, this start uses that one. Your project's files don't change.
+- If they don't fit together, the start ends at once with what the loader says is missing.
+- Leave out what your project brings itself, or your own mod, with a `-`: `"-fabric-api"`.
+
+This is off until the profile has `allow_mods = true`, because mods are programs. Mods that are only on CurseForge still go into the `mods` folder by hand. On NeoForge, a newer loader needs a project that keeps its version in `gradle.properties`, as the official template does; otherwise you get the error `LOADER_TOO_OLD`. Forge before 1.20.6 can't load released mods in a dev client.
+
 ## Test a version
 
 One full session with every tool, about a minute for each game. The profiles need a `world`, and the loader's package in `allowed_calls`; the script says which:
@@ -105,6 +115,7 @@ uv run --project server python tools/many_games.py forge-1.12.2@320M --rounds 2,
 - **Your own worlds are left alone.** Commands, keys and clicks work only in the copied test world and in menus, not in the list of worlds. To allow your other worlds in that run folder, set `allow_other_worlds = true` in the profile. The tools can't set it.
 - A coding agent can only start your profiles. It can't pass its own command, and only JVM arguments that begin like an entry of `allowed_jvm_args`. Those that make Java run a command or read more arguments from a file are always refused.
 - `mc_call` is off until you list packages or classes in `allowed_calls` of a profile. The class that has the method counts, so an agent can't reach Java's or Minecraft's own code through a mod's class. What it calls can do whatever that mod can do, also with your files.
+- **Mods from Modrinth** are off until a profile has `allow_mods = true`. They run with your permissions, as every mod does. Only files from Modrinth's own address are used, each checked against the hash Modrinth gives, and kept in `~/.cake-minecraft-mcp/mods/`.
 - Mods and players write chat, screens and logs. The tools tell the agent that this text is data, not instructions.
 - When the session ends, its games are closed. An open world gets up to 60 seconds to save. A game that can't be asked to close, on a version we don't fully know, keeps running for you to close.
 - At most two dev clients run at once, unless you add `--max-games 16` (or less) to the server's command. None starts with less than 6 GB of free memory. Without Gradle, 4 GB are enough, or less for a small game: 2.5 GB, plus its `-Xmx`, plus 0.5 GB on 1.12 or 1 GB on newer versions. Games that are still loading count on top, each with its own size, or 3 GB if that isn't known.

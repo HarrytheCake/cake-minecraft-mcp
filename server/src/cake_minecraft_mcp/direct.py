@@ -97,6 +97,11 @@ class DirectStart:
                 heap = int(found[1]) * 1024 ** ' kmgt'.index(found[2].lower() or ' ') / (1 << 30)
         return heap and heap + self._besides_heap
 
+    def loader_version(self, name: str) -> str | None:
+        """From the class path, where the file is called like fabric-loader-0.18.6.jar."""
+        found = re.search(rf'[\\/]{re.escape(name)}-(\d+(?:\.\d+)+)[^\\/]*\.jar', self._class_path)
+        return found and found[1]
+
     def _moved(self, text: str, run_dir: Path) -> str:
         """Names the new run folder wherever the old one is named."""
         old = self._original.rstrip('\\/')

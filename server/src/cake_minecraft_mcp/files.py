@@ -1,5 +1,6 @@
 """Changes files that other programs may hold open for a moment, such as a virus scanner or a second server."""
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -19,7 +20,7 @@ def _patiently(change) -> None:
 
 def write_whole(path: Path, data: bytes) -> None:
     """The file has its old or its new content, never half of it."""
-    temp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    temp = path.with_name(f'{path.name}.{os.getpid()}-{threading.get_ident()}.tmp')
     try:
         temp.write_bytes(data)
         _patiently(lambda: os.replace(temp, path))

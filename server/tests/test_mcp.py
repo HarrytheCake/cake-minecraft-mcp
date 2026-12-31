@@ -86,7 +86,7 @@ def test_the_tools(setup):
     async def work(client):
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         assert {name: set(tool.input_schema['properties']) - {'game'} for name, tool in tools.items()} == {
-            'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args', 'without_gradle', 'copy'}, 'mc_stop': set(), 'mc_status': set(),
+            'mc_start': {'profile', 'ignore_input', 'open_world', 'jvm_args', 'without_gradle', 'copy', 'mods'}, 'mc_stop': set(), 'mc_status': set(),
             'mc_command': {'command', 'ticks'}, 'mc_screen': set(), 'mc_open_screen': {'key', 'screen_class', 'close'},
             'mc_click': {'target', 'text', 'x', 'y', 'button', 'shift', 'ctrl'},
             'mc_type': {'text', 'key', 'shift', 'ctrl'}, 'mc_scroll': {'direction', 'notches', 'target', 'text', 'x', 'y'}, 'mc_screenshot': {'max_size'},
@@ -172,6 +172,18 @@ def test_several_starts_without_gradle(setup):
         assert (await error(client, 'mc_start', profile='fake', copy=3))['code'] == 'NO_FREE_SLOT'
     setup.run(work)
     assert setup.free()
+
+
+def test_mods_need_the_profiles_leave(setup):
+    setup.profile()
+    setup.profile('open', more='allow_mods = true')
+
+    async def work(client):
+        profiles = {profile['name']: profile for profile in (await ok(client, 'mc_status'))['profiles']}
+        assert 'allow_mods' not in profiles['fake'] and profiles['open']['allow_mods'] is True
+        assert (await error(client, 'mc_start', profile='fake', mods=['jei']))['code'] == 'MODS_NOT_ALLOWED'
+        assert (await error(client, 'mc_start', profile='open', mods=['no name']))['code'] == 'BAD_MOD_NAME'
+    setup.run(work)
 
 
 def test_ignore_input_goes_to_the_agent(setup):

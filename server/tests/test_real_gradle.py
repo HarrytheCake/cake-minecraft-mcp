@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -81,9 +82,9 @@ tasks.register('runClient', JavaExec) {{
 tasks.register('runOther')
 """)
     launcher = Launcher(AGENT, tmp_path / 'home', slot_bases=(tmp_path / 'cake', tmp_path / 'skill'))
-    yield lambda task=':runClient', version='1.20.4', **more: launcher.start(Profile(
+    yield lambda task=':runClient', version='1.20.4', loader='fabric', **more: launcher.start(Profile(
         name='real', project=project, gradle=['gradlew.bat', '--console=plain'], task=task, mc_version=version,
-        loader='fabric', names='mojang', gradle_java=Path(os.environ['JAVA_HOME']), run_dir=project / 'run',
+        loader=loader, allow_mods=True, names='mojang', gradle_java=Path(os.environ['JAVA_HOME']), run_dir=project / 'run',
         start_timeout_s=60, world=tmp_path / 'template', allowed_jvm_args=('-Dmymod.', '-Xmx')), **more)
     for game in launcher.games:
         game.stop()
@@ -143,6 +144,58 @@ tasks.named('runClient') {
     assert '-Xmx300m' in record['java_args'] and '-Dmymod.mode=a' in record['java_args'] and record['main_args'] == []
     assert not [part for part in ('-Xmx200m', 'mymod.empty', 'mymod.twice', 'mode=b', '-javaagent') if part in text]
     start(copy=1).stop()
+
+
+LOADERS = {'fabric': ('net.fabricmc', 'fabric-loader', ('0.18.6', '0.19.3')), 'neoforge': ('net.neoforged', 'neoforge', ('21.1.200', '21.1.250'))}
+
+
+@pytest.fixture
+def needs_loader(tmp_path, monkeypatch):
+    """A project with an old loader and a mod that needs a newer one."""
+    monkeypatch.setattr('cake_minecraft_mcp.modrinth.read_url', lambda url, cancel: json.dumps(
+        [{'version': v} for v in LOADERS['fabric'][2]] if 'fabricmc' in url else {'versions': LOADERS['neoforge'][2]}).encode())
+
+    def make(loader, written_as):
+        group, module, versions = LOADERS[loader]
+        project = tmp_path / 'A(1)'
+        for version in versions:
+            folder = project / 'repo' / group.replace('.', '/') / module / version
+            folder.mkdir(parents=True)
+            with zipfile.ZipFile(folder / f'{module}-{version}.jar', 'w'):
+                pass
+        (project / 'gradle.properties').write_text(f'neo_version={versions[0]}\nother_version=1.0.0\n')
+        build = project / 'build.gradle'
+        build.write_text(build.read_text() + f"""
+repositories {{ maven {{ url = file('repo'); metadataSources {{ artifact() }} }} }}
+dependencies {{ runtimeOnly "{group}:{module}:{written_as or versions[0]}" }}
+""")
+        (project / 'run/mods').mkdir(parents=True)
+        with zipfile.ZipFile(project / 'run/mods/mine.jar', 'w') as jar:
+            if loader == 'fabric':
+                jar.writestr('fabric.mod.json', json.dumps({'id': 'mine', 'depends': {'fabricloader': f'>={versions[1]}'}}))
+            else:
+                jar.writestr('META-INF/neoforge.mods.toml', f'[[mods]]\nmodId="mine"\n[[dependencies.mine]]\nmodId="neoforge"\n'
+                                                            f'type="required"\nversionRange="[{versions[1]},)"\n')
+    return make
+
+
+@pytest.mark.parametrize('loader, written_as', [('fabric', ''), ('neoforge', '${neo_version}')])
+def test_mods_get_the_loader_they_need(start, needs_loader, tmp_path, loader, written_as):
+    needs_loader(loader, written_as)
+    with pytest.raises(BridgeError, match='GAME_ENDED_EARLY'):  # the task ends by itself
+        start(task=':showing', loader=loader, version='1.21.1')
+    group, module, (old, new) = LOADERS[loader]
+    record = json.loads((tmp_path / 'home/commands/real.json').read_text(encoding='utf-8'))
+    assert f'{module}-{new}.jar' in record['class_path'] and f'{module}-{old}.jar' not in record['class_path']
+    assert (tmp_path / 'home/sessions/real-1/loader_was').read_text() == old
+    assert (tmp_path / 'A(1)/gradle.properties').read_text() == f'neo_version={old}\nother_version=1.0.0\n'
+
+
+def test_a_loader_that_cannot_be_changed(start, needs_loader):
+    needs_loader('neoforge', '')
+    with pytest.raises(BridgeError, match='mine.jar needs neoforge 21.1.250 or newer, and this start has 21.1.200') as e:
+        start(task=':showing', loader='neoforge', version='1.21.1')
+    assert e.value.code == 'LOADER_TOO_OLD'
 
 
 def test_a_version_without_names(start):
