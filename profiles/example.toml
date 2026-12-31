@@ -15,6 +15,7 @@ quiet_start = true                       # new game windows don't come to the fr
 allow_other_worlds = false               # true: commands and clicks also work in your own worlds of this run folder
 ignore_input = false                     # true: the game ignores your real mouse and keyboard, only the bridge's clicks count
 world = "C:/path/to/template-world"      # open_world copies it to saves/cake-minecraft-mcp; it never changes itself
+allow_mods = false                       # true: an agent may add mods from Modrinth for one start, with the libraries they need
 allowed_jvm_args = ["-Dmymod."]          # an agent may only add JVM arguments that begin like one of these
 allowed_calls = ["com.example.mymod"]    # an agent may call the code of these packages or classes, and no other
 

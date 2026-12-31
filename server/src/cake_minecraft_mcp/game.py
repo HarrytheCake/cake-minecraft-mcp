@@ -10,6 +10,7 @@ from .client import BridgeError, ConnectionLost
 from .files import remove
 from .gamelog import NewErrors
 from .latestlog import LatestLog
+from .modsfolder import clean
 from .profile import Profile
 from .slots import Slots
 from .system import end_own_console, end_process, is_same_process, process_started_ms, watch_process
@@ -20,6 +21,7 @@ DYING_S = 5  # a game whose web server is gone ends within this time, or it hang
 REPORT_LINES = 15
 LOG_LINES = 15
 LONGEST_LINE = 300
+REFUSED = re.compile(r'Incompatible mods found!|Error during pre-loading phase: ')  # Fabric, NeoForge
 UNKNOWN_STATE = "The game runs, but the bridge can't tell its state: this version has no name for something it needs."
 
 
@@ -41,6 +43,7 @@ class GameHandle:
         self.action_position = 0  # where the log was before the last one
         self.reading_chat = threading.Lock()
         self.chat_position = 0  # where the last reading of the chat ended
+        self.added: dict = {}  # mods that are there for this start only
         self.exit_code: int | None = None  # the game's own; None while it runs or if nobody could read it
         self._call = lambda port, operation, args, limit_s: client.call(port, token, operation, args, limit_s)  # keeps the token out of vars()
         self._port = 0
@@ -223,6 +226,9 @@ class GameHandle:
                 if self._watch:
                     self._watch.close()
                 self._log.close()
+                clean(self.profile.run_dir)
+            except OSError:
+                pass  # the next start in this run folder tries again
             finally:
                 try:
                     self._slots.release()
@@ -273,8 +279,25 @@ class GameHandle:
         return BridgeError('GAME_CRASHED', f'{self.game_id} ended{when} with exit code {self.exit_code} and wrote no crash '
                                            f'report. Last lines of gradle.log:\n' + '\n'.join(self._end['last_log_lines']))
 
+    def refused_mods(self) -> BridgeError | None:
+        """What the loader says if mods don't fit. Fabric then waits in a window of its own."""
+        log = self._read_log()
+        if not (found := REFUSED.search(log)):
+            return None
+        lines = []
+        for line in log[found.end():].splitlines():
+            if lines and re.match(r'\s+at |\[', line) or len(lines) > LOG_LINES:
+                break
+            if line.strip() and 'FormattedException' not in line:
+                lines.append(line.strip()[:LONGEST_LINE])
+        for entry in self.added.get('missing', []):
+            lines.append(f'Not found on Modrinth: {entry["mod"]}, which {entry["needed_by"]} needs. {entry["why"]}')
+        return BridgeError('MODS_REFUSED', f'{self.game_id} did not load: the mods don\'t fit. The loader says:\n' + '\n'.join(lines))
+
     def early_end_error(self) -> BridgeError:
         """Why there is no game to use. Only after finish()."""
+        if refused := self.refused_mods():
+            return refused
         if self.crashed:
             return self.end_error(' while loading')
         code = 'BUILD_FAILED' if 'BUILD FAILED' in self._read_log() else 'GAME_ENDED_EARLY'

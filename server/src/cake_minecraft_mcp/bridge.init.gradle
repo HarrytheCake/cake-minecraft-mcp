@@ -8,6 +8,42 @@ if (gradle.parent == null) {
 		}
 	}
 }
+// The loader version that the mods in the run folder need. Only an older one is replaced, and only in this start's memory.
+def loaderText = System.getenv('CAKE_MINECRAFT_MCP_LOADER')
+if (loaderText) {
+	def loader = new groovy.json.JsonSlurper().parseText(loaderText)
+	def module = loader.name == 'neoforge' ? 'net.neoforged:neoforge' : 'net.fabricmc:fabric-loader'
+	def numbers = { String version -> (version =~ /^[\d.]*/)[0].tokenize('.')*.toInteger() }
+	def older = { String version ->
+		def (has, needs) = [numbers(version), numbers(loader.at_least)]
+		def differs = (0..<Math.max(has.size(), needs.size())).find { (has[it] ?: 0) != (needs[it] ?: 0) }
+		differs != null && (has[differs] ?: 0) < (needs[differs] ?: 0)
+	}
+	def note = { String name, String version -> new File(System.getenv('CAKE_MINECRAFT_MCP_SESSION'), name).setText(version, 'UTF-8') }
+	if (loader.name == 'neoforge') { // its plugins need the version before they add it as a dependency, so it's changed where projects keep it
+		gradle.beforeProject { p ->
+			def own = p.extensions.extraProperties
+			own.properties.findAll { k, v -> k =~ /(?i)neo/ && v instanceof String && v ==~ /\d+(\.\d+){2,3}(-beta)?/ \
+					&& numbers(v).take(2) == numbers(loader.at_least).take(2) && older(v) }.each { k, v ->
+				own.set(k, loader.at_least)
+				note('loader_was', v)
+			}
+		}
+	}
+	gradle.allprojects { p ->
+		p.configurations.configureEach { c ->
+			c.resolutionStrategy.eachDependency { d ->
+				if ("${d.requested.group}:${d.requested.name}" != module || !d.requested.version || !older(d.requested.version)) return
+				if (loader.name == 'neoforge') {
+					note('loader_too_old', d.requested.version)
+					throw new GradleException("The mods need NeoForge ${loader.at_least}, and this project has ${d.requested.version}.")
+				}
+				note('loader_was', d.requested.version)
+				d.useVersion(loader.at_least)
+			}
+		}
+	}
+}
 gradle.allprojects { p ->
 	p.tasks.configureEach { t ->
 		if (t.path != System.getenv('CAKE_MINECRAFT_MCP_TASK')) return
